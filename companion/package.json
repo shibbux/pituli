@@ -1,0 +1,18 @@
+{
+  "name": "pituli-local-agent",
+  "version": "2.0.0",
+  "description": "Optional loopback-only (127.0.0.1) interactive PTY + WebSocket Local Runtime Agent for Pituli IDE (Built by Shibbux).",
+  "type": "module",
+  "bin": {
+    "pituli-agent": "./pituli-agent.mjs"
+  },
+  "scripts": {
+    "start": "node pituli-agent.mjs --root . --port 43120"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "node-pty": "^1.0.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "DevSpace AI",
+  "description": "Static-first AI-powered online IDE with Monaco Editor, File System Access API local folders, IndexedDB browser workspaces, Pyodide & sandboxed web execution, Gemini AI diff assistant, GitHub integration, and optional Firebase cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

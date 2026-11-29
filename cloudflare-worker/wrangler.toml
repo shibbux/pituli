@@ -1,0 +1,7 @@
+name = "pituli-ai-proxy"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Set this to your deployed Cloudflare Pages or Firebase Hosting origin
+ALLOWED_ORIGIN = "https://your-pituli-site.pages.dev"
