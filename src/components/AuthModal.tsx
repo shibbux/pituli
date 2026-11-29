@@ -17,13 +17,13 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
   const handleGoogleSignIn = async () => {
     try {
       await signInWithGoogle();
-      notify('Signed in with Google', 'success', 'Optional Firebase Cloud Workspaces are now enabled.');
+      notify('Signed in with Google', 'success', 'Cloud workspaces are now enabled.');
       onClose();
     } catch (err) {
       notify(
-        'Sign-in cancelled or failed',
+        'Sign-in failed',
         'error',
-        err instanceof Error ? err.message : 'Unable to complete Google sign-in.'
+        err instanceof Error ? err.message : 'Unable to complete sign-in.'
       );
     }
   };
@@ -45,7 +45,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
 
         <div className="p-6 space-y-5">
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            Local computer editing and Browser Workspaces always work without an account. Sign in to unlock optional private cloud workspaces in Firestore and cross-session AI usage tracking.
+            Sign in to save private cloud workspaces and access your projects across devices. Local and browser workspaces work without signing in.
           </p>
 
           <button
@@ -58,18 +58,11 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
             Continue with Google
           </button>
 
-          <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] space-y-2 text-xs text-slate-600 dark:text-slate-400">
-            <div className="flex items-center gap-2 text-slate-800 dark:text-slate-200 font-medium">
-              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Owner-Only Cloud Security Rules</span>
-            </div>
-            <p className="leading-relaxed">
-              Your cloud projects are protected by verified-user Firestore rules—no other account can read or list your private files.
-            </p>
-            <p className="leading-relaxed text-[11px] text-slate-500">
-              Self-hosting note: Google Sign-In is provisioned by default. Email/Password registration and password recovery can additionally be enabled inside Firebase Console &gt; Authentication &gt; Sign-in method.
-            </p>
+          <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+            <span>Your cloud projects are private to your account.</span>
           </div>
+
           <p className="text-[11px] text-center text-slate-500">
             Pituli · Built by Shibbux
           </p>

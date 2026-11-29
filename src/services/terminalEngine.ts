@@ -1,6 +1,6 @@
 import type { LocalGitStatus, ProjectFile, RuntimeInfo, WorkspaceMode } from '../types/ide';
 import { runJavaScriptInSandbox } from './previewBuilder';
-import { runPythonInBrowser } from './pyodideRunner';
+import { installPythonPackages, runPythonInBrowser } from './pyodideRunner';
 import { normalizeFilePath } from '../utils/language';
 
 export interface LocalAgentConfig {
@@ -38,6 +38,7 @@ export interface BrowserShellContext {
   onSelectFile: (path: string) => void;
   onOpenPreview: () => void;
   agentConnected: boolean;
+  containerReady?: boolean;
 }
 
 export const ANSI = {
@@ -67,7 +68,7 @@ const NATIVE_ONLY_COMMANDS = new Set([
 export const BROWSER_BUILTIN_COMMANDS = [
   'help', 'clear', 'pwd', 'ls', 'cd', 'cat', 'head', 'tail', 'wc',
   'grep', 'touch', 'mkdir', 'rm', 'echo', 'whoami', 'env',
-  'node', 'js', 'python', 'python3', 'py', 'open', 'preview',
+  'node', 'js', 'python', 'python3', 'py', 'pip', 'pip3', 'open', 'preview',
 ];
 
 /**
@@ -187,31 +188,31 @@ export async function executeBrowserShellCommand(
 
   switch (cmd) {
     case 'help': {
-      term.writeln(`${ANSI.bold}${ANSI.cyan}Pituli Browser Shell${ANSI.reset} ${ANSI.brightBlack}(Built by Shibbux — 100% static browser execution)${ANSI.reset}`);
+      term.writeln(`${ANSI.bold}${ANSI.cyan}Pituli Terminal${ANSI.reset}`);
       term.writeln('');
-      term.writeln(`  ${ANSI.bold}Workspace Files${ANSI.reset}`);
-      term.writeln(`    ${ANSI.cyan}ls [-l] [dir]${ANSI.reset}          List files and directories in the active project`);
-      term.writeln(`    ${ANSI.cyan}cd <dir>${ANSI.reset}               Change working directory inside the workspace`);
-      term.writeln(`    ${ANSI.cyan}pwd${ANSI.reset}                    Print current workspace directory`);
-      term.writeln(`    ${ANSI.cyan}cat <file>${ANSI.reset}             Print contents of a project file`);
-      term.writeln(`    ${ANSI.cyan}head / tail <file>${ANSI.reset}     Show first or last 10 lines (supports -n N)`);
-      term.writeln(`    ${ANSI.cyan}grep <text> [file]${ANSI.reset}     Search text across workspace files`);
+      term.writeln(`  ${ANSI.bold}Files${ANSI.reset}`);
+      term.writeln(`    ${ANSI.cyan}ls [-l] [dir]${ANSI.reset}          List files and folders`);
+      term.writeln(`    ${ANSI.cyan}cd <dir>${ANSI.reset}               Change directory`);
+      term.writeln(`    ${ANSI.cyan}pwd${ANSI.reset}                    Print working directory`);
+      term.writeln(`    ${ANSI.cyan}cat <file>${ANSI.reset}             Print file contents`);
+      term.writeln(`    ${ANSI.cyan}head / tail <file>${ANSI.reset}     Show first or last lines (-n N)`);
+      term.writeln(`    ${ANSI.cyan}grep <text> [file]${ANSI.reset}     Search text in workspace`);
       term.writeln(`    ${ANSI.cyan}wc <file>${ANSI.reset}              Count lines, words, and bytes`);
-      term.writeln(`    ${ANSI.cyan}touch <file>${ANSI.reset}           Create a new file in the workspace`);
-      term.writeln(`    ${ANSI.cyan}mkdir <dir>${ANSI.reset}            Create a new folder in the workspace`);
-      term.writeln(`    ${ANSI.cyan}rm <file>${ANSI.reset}              Delete a file from the workspace`);
-      term.writeln(`    ${ANSI.cyan}open <file>${ANSI.reset}            Open file in Monaco Editor`);
+      term.writeln(`    ${ANSI.cyan}touch <file>${ANSI.reset}           Create a file`);
+      term.writeln(`    ${ANSI.cyan}mkdir <dir>${ANSI.reset}            Create a folder`);
+      term.writeln(`    ${ANSI.cyan}rm <file>${ANSI.reset}              Delete a file`);
+      term.writeln(`    ${ANSI.cyan}open <file>${ANSI.reset}            Open file in editor`);
       term.writeln('');
-      term.writeln(`  ${ANSI.bold}Real Browser Execution${ANSI.reset}`);
-      term.writeln(`    ${ANSI.green}node <file.js>${ANSI.reset}         Run JavaScript file in isolated browser sandbox`);
-      term.writeln(`    ${ANSI.green}node -e "<code>"${ANSI.reset}       Evaluate inline JavaScript in sandbox`);
+      term.writeln(`  ${ANSI.bold}Run${ANSI.reset}`);
+      term.writeln(`    ${ANSI.green}node <file.js>${ANSI.reset}         Run a JavaScript file`);
+      term.writeln(`    ${ANSI.green}node -e "<code>"${ANSI.reset}       Run inline JavaScript`);
       term.writeln(`    ${ANSI.green}js <expr>${ANSI.reset}              Evaluate JavaScript expression`);
-      term.writeln(`    ${ANSI.green}python <file.py>${ANSI.reset}       Run Python 3 file via Pyodide WebAssembly`);
-      term.writeln(`    ${ANSI.green}python -c "<code>"${ANSI.reset}     Execute inline Python 3 via Pyodide WASM`);
-      term.writeln(`    ${ANSI.green}preview${ANSI.reset}                Open & refresh Sandboxed Live Web Preview`);
+      term.writeln(`    ${ANSI.green}python <file.py>${ANSI.reset}       Run a Python 3 file`);
+      term.writeln(`    ${ANSI.green}python -c "<code>"${ANSI.reset}     Run inline Python 3`);
+      term.writeln(`    ${ANSI.green}preview${ANSI.reset}                Open live preview`);
       term.writeln('');
-      term.writeln(`  ${ANSI.bold}Native Commands (git, npm, gcc, javac, php...)${ANSI.reset}`);
-      term.writeln(`    Pair the optional ${ANSI.yellow}Local Agent${ANSI.reset} tab (${ANSI.dim}node companion/pituli-agent.mjs${ANSI.reset}) and open a Local Agent terminal session.`);
+      term.writeln(`  ${ANSI.bold}Native CLI (git, npm, gcc, javac, php...)${ANSI.reset}`);
+      term.writeln(`    Connect ${ANSI.yellow}Local Agent${ANSI.reset} to run system commands directly.`);
       return;
     }
 
@@ -226,18 +227,16 @@ export async function executeBrowserShellCommand(
     }
 
     case 'whoami': {
-      term.writeln('pituli-dev (browser-sandbox)');
+      term.writeln('pituli');
       return;
     }
 
     case 'env': {
       term.writeln(`IDE=Pituli`);
-      term.writeln(`AUTHOR=Shibbux`);
       term.writeln(`PROJECT=${ctx.projectName}`);
-      term.writeln(`STORAGE_MODE=${ctx.workspaceMode}`);
+      term.writeln(`STORAGE=${ctx.workspaceMode}`);
       term.writeln(`FILES=${ctx.files.length}`);
-      term.writeln(`RUNTIME=Browser JS Sandbox + Pyodide CPython WASM`);
-      term.writeln(`LOCAL_AGENT=${ctx.agentConnected ? 'paired (127.0.0.1)' : 'not connected'}`);
+      term.writeln(`LOCAL_AGENT=${ctx.agentConnected ? 'connected' : 'disconnected'}`);
       return;
     }
 
@@ -248,7 +247,7 @@ export async function executeBrowserShellCommand(
 
     case 'preview': {
       ctx.onOpenPreview();
-      term.writeln(`${ANSI.green}Opened Sandboxed Live Web Preview.${ANSI.reset}`);
+      term.writeln(`${ANSI.green}Preview opened.${ANSI.reset}`);
       return;
     }
 
@@ -505,8 +504,8 @@ export async function executeBrowserShellCommand(
         const expr = rawLine.trim().slice(2).trim();
         code = `console.log(${expr});`;
       } else if (args[0] === '-v' || args[0] === '--version') {
-        term.writeln(`${ANSI.cyan}Pituli Browser JS Sandbox (ECMAScript 2023 in isolated iframe)${ANSI.reset}`);
-        term.writeln(`${ANSI.brightBlack}For native Node.js CLI/filesystem APIs, connect the Local Agent tab.${ANSI.reset}`);
+        term.writeln(`${ANSI.cyan}Pituli JS Runtime${ANSI.reset}`);
+        term.writeln(`${ANSI.brightBlack}Connect Local Agent for native Node.js CLI.${ANSI.reset}`);
         return;
       } else if (args[0] === '-e' || args[0] === '--eval') {
         code = args.slice(1).join(' ');
@@ -544,7 +543,7 @@ export async function executeBrowserShellCommand(
       }
       let code = '';
       if (args[0] === '-V' || args[0] === '--version') {
-        code = 'import sys; print("Python", sys.version.split()[0], "(Pyodide WebAssembly)")';
+        code = 'import sys; print("Python", sys.version.split()[0])';
       } else if (cmd === 'py') {
         const expr = rawLine.trim().slice(2).trim();
         code = `print(repr(${expr}))`;
@@ -563,8 +562,9 @@ export async function executeBrowserShellCommand(
       const result = await runPythonInBrowser(
         code,
         ctx.files.map((f) => ({ path: f.path, content: f.content })),
-        (status) => term.writeln(`${ANSI.brightBlack}[pyodide] ${status}${ANSI.reset}`)
+        (status) => term.writeln(`${ANSI.brightBlack}[python] ${status}${ANSI.reset}`)
       );
+      result.warnings.forEach((w) => term.writeln(`${ANSI.yellow}[notice] ${w}${ANSI.reset}`));
       result.stdout.forEach((line) => writeMultiline(term, line));
       result.stderr.forEach((line) => {
         writeMultiline(term, line, ANSI.brightRed);
@@ -574,24 +574,62 @@ export async function executeBrowserShellCommand(
       return;
     }
 
+    case 'pip':
+    case 'pip3': {
+      if (args[0] !== 'install' || args.length < 2) {
+        term.writeln(`${ANSI.yellow}usage: pip install <package> [package2 ...]${ANSI.reset}`);
+        term.writeln(`${ANSI.brightBlack}Installs pure-Python and compatible scientific packages in browser Python.${ANSI.reset}`);
+        return;
+      }
+      const pkgArgs = args.slice(1).filter((a) => !a.startsWith('-'));
+      if (pkgArgs.length === 0) {
+        term.writeln(`${ANSI.red}pip: specify at least one package name.${ANSI.reset}`);
+        return;
+      }
+      const { installed, failed } = await installPythonPackages(pkgArgs, (status) =>
+        term.writeln(`${ANSI.brightBlack}[pip] ${status}${ANSI.reset}`)
+      );
+      if (installed.length > 0) {
+        term.writeln(`${ANSI.green}Installed: ${installed.join(', ')}${ANSI.reset}`);
+      }
+      for (const f of failed) {
+        term.writeln(`${ANSI.brightRed}Failed '${f.name}': ${f.reason}${ANSI.reset}`);
+      }
+      return;
+    }
+
     default: {
-      if (NATIVE_ONLY_COMMANDS.has(cmd)) {
-        term.writeln(
-          `${ANSI.yellow}[browser-shell] '${cmd}' requires a native OS runtime and cannot run directly inside a static browser sandbox.${ANSI.reset}`
-        );
-        if (ctx.agentConnected) {
+      if (cmd === 'npm' || cmd === 'npx' || cmd === 'vite' || cmd === 'tsc') {
+        if (ctx.containerReady) {
           term.writeln(
-            `${ANSI.cyan}Tip:${ANSI.reset} Your Local Agent is paired! Switch to a ${ANSI.bold}Local Agent${ANSI.reset} terminal session on the right to run '${cmd}' natively on your machine.`
+            `${ANSI.cyan}Switch to the 'node-sh' terminal session in the right panel to run '${cmd}' inside the browser Node.js runtime.${ANSI.reset}`
           );
         } else {
           term.writeln(
-            `${ANSI.cyan}Run natively for $0:${ANSI.reset} Open the ${ANSI.bold}Local Agent${ANSI.reset} tab and run:`
+            `${ANSI.yellow}'${cmd}' requires the browser Node.js runtime (Cross-Origin Isolation) or Local Agent.${ANSI.reset}`
           );
-          term.writeln(`  ${ANSI.dim}node companion/pituli-agent.mjs --root . --port 43120${ANSI.reset}`);
+          term.writeln(
+            `${ANSI.brightBlack}Open Pituli in a standalone browser tab for built-in Node.js/npm, or pair Local Agent.${ANSI.reset}`
+          );
         }
         return;
       }
-      term.writeln(`${ANSI.red}${cmd}: command not found.${ANSI.reset} Type ${ANSI.cyan}help${ANSI.reset} for available commands.`);
+      if (NATIVE_ONLY_COMMANDS.has(cmd)) {
+        term.writeln(
+          `${ANSI.yellow}'${cmd}' is a native toolchain command and requires Local Agent.${ANSI.reset}`
+        );
+        if (ctx.agentConnected) {
+          term.writeln(
+            `${ANSI.cyan}Switch to a Local Agent terminal session to run '${cmd}'.${ANSI.reset}`
+          );
+        } else {
+          term.writeln(
+            `${ANSI.brightBlack}Open the Local Agent tab to connect your local machine.${ANSI.reset}`
+          );
+        }
+        return;
+      }
+      term.writeln(`${ANSI.red}${cmd}: command not found.${ANSI.reset} Type ${ANSI.cyan}help${ANSI.reset} for commands.`);
     }
   }
 }

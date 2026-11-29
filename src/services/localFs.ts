@@ -125,7 +125,7 @@ async function scanDirectoryRecursive(
 export async function openLocalFolderWorkspace(): Promise<LocalFolderSession> {
   if (!isFileSystemAccessSupported()) {
     throw new Error(
-      'Your browser does not support the File System Access API. Using compatible local folder picker instead.'
+      'Direct folder access is unavailable in this browser. Using compatible folder picker instead.'
     );
   }
 
@@ -150,7 +150,7 @@ export async function openLocalFolderWorkspace(): Promise<LocalFolderSession> {
   const project: ProjectRecord = {
     id: createSafeId('local'),
     name: rootHandle.name,
-    description: 'Connected local computer folder (direct disk read/write — never auto-uploaded).',
+    description: 'Local folder workspace.',
     mode: 'local',
     template: 'custom',
     files,

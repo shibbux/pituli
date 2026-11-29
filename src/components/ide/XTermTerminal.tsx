@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
+import type { WebContainerProcess } from '@webcontainer/api';
 import type { ProjectFile, TerminalLogEntry, WorkspaceMode } from '../../types/ide';
 import {
   ANSI,
@@ -13,16 +14,23 @@ import {
   type LocalAgentConfig,
   type TerminalWriteApi,
 } from '../../services/terminalEngine';
+import { webContainerRuntime } from '../../services/webContainerRuntime';
+
+export type TerminalSessionKind = 'container' | 'browser' | 'agent';
 
 export interface XTermTerminalProps {
   sessionId: string;
-  sessionKind: 'browser' | 'agent';
+  sessionKind: TerminalSessionKind;
   isActive: boolean;
   theme: 'dark' | 'light';
+  projectId: string;
   projectName: string;
   workspaceMode: WorkspaceMode;
   files: ProjectFile[];
   agentConfig: LocalAgentConfig | null;
+  containerReady?: boolean;
+  containerStatusMessage?: string;
+  containerError?: string | null;
   externalLogs?: TerminalLogEntry[];
   clearNonce: number;
   restartNonce?: number;
@@ -91,10 +99,14 @@ export function XTermTerminal({
   sessionKind,
   isActive,
   theme,
+  projectId,
   projectName,
   workspaceMode,
   files,
   agentConfig,
+  containerReady = false,
+  containerStatusMessage = '',
+  containerError = null,
   externalLogs,
   clearNonce,
   restartNonce = 0,
@@ -115,12 +127,17 @@ export function XTermTerminal({
   const wsRef = useRef<WebSocket | null>(null);
   const ptyActiveRef = useRef(false);
 
-  // Keep latest props in refs so xterm event handlers always see fresh project files/callbacks
+  // Real WebContainer interactive shell process & stdin writer refs
+  const wcProcessRef = useRef<WebContainerProcess | null>(null);
+  const wcWriterRef = useRef<WritableStreamDefaultWriter<string> | null>(null);
+  const wcPendingCommandsRef = useRef<string[]>([]);
+
   const latestRef = useRef({
     projectName,
     workspaceMode,
     files,
     agentConfig,
+    containerReady,
     onBusyChange,
     onCreateFile,
     onCreateFolder,
@@ -135,6 +152,7 @@ export function XTermTerminal({
     workspaceMode,
     files,
     agentConfig,
+    containerReady,
     onBusyChange,
     onCreateFile,
     onCreateFolder,
@@ -186,13 +204,14 @@ export function XTermTerminal({
   };
 
   const useWsPty = sessionKind === 'agent' && Boolean(agentConfig?.wsEnabled);
+  const useContainerPty = sessionKind === 'container';
 
-  // Mount xterm.js instance once per session (re-initializes cleanly if agent WebSocket capability changes)
+  // Mount xterm.js instance once per session
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    ptyActiveRef.current = false;
+    ptyActiveRef.current = useWsPty || useContainerPty;
 
     const term = new Terminal({
       cursorBlink: true,
@@ -200,8 +219,8 @@ export function XTermTerminal({
       fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
       fontSize: 12.5,
       lineHeight: 1.45,
-      scrollback: 3000,
-      convertEol: !useWsPty,
+      scrollback: 4000,
+      convertEol: !(useWsPty || useContainerPty),
       theme: theme === 'dark' ? DARK_XTERM_THEME : LIGHT_XTERM_THEME,
     });
 
@@ -290,6 +309,7 @@ export function XTermTerminal({
               onSelectFile: latestRef.current.onSelectFile,
               onOpenPreview: latestRef.current.onOpenPreview,
               agentConnected: Boolean(latestRef.current.agentConfig),
+              containerReady: latestRef.current.containerReady,
             },
             termApi,
             {
@@ -312,17 +332,89 @@ export function XTermTerminal({
     };
     runLineRef.current = runLine;
 
-    // Mode 1: Real Interactive WebSocket PTY (node-pty or interactive shell via Local Runtime Agent v2)
     let ws: WebSocket | null = null;
     let resizeDisposable: { dispose: () => void } | null = null;
+    let cancelled = false;
 
-    if (useWsPty && agentConfig) {
+    // MODE 1: Real Interactive Browser Node.js Container Shell (jsh)
+    if (useContainerPty) {
+      ptyActiveRef.current = true;
+
+      if (!containerReady) {
+        if (containerError) {
+          term.writeln(`${ANSI.brightRed}${containerError}${ANSI.reset}`);
+        } else {
+          term.writeln(
+            `${ANSI.brightBlack}${containerStatusMessage || 'Initializing browser Node.js environment...'}${ANSI.reset}`
+          );
+        }
+      } else {
+        const startContainerShell = async () => {
+          try {
+            safeFit();
+            const cols = term.cols || 100;
+            const rows = term.rows || 28;
+            const proc = await webContainerRuntime.spawnShell(cols, rows);
+            if (cancelled) {
+              proc.kill();
+              return;
+            }
+            wcProcessRef.current = proc;
+            const writer = proc.input.getWriter();
+            wcWriterRef.current = writer;
+
+            // Flush any queued approved commands submitted while shell was starting
+            while (wcPendingCommandsRef.current.length > 0) {
+              const queued = wcPendingCommandsRef.current.shift();
+              if (queued) {
+                void writer.write(`${queued}\r`);
+              }
+            }
+
+            // Pipe real stdout/stderr directly into xterm.js
+            void proc.output.pipeTo(
+              new WritableStream({
+                write(chunk) {
+                  if (!cancelled) {
+                    term.write(chunk);
+                    latestRef.current.onTerminalErrorChunk?.(chunk);
+                  }
+                },
+              })
+            ).catch(() => {
+              // Stream closed on shell exit/kill
+            });
+
+            void proc.exit.then((exitCode) => {
+              if (!cancelled) {
+                term.writeln(`\r\n${ANSI.yellow}[shell exited with code ${exitCode}]${ANSI.reset}`);
+              }
+            });
+          } catch (err) {
+            if (!cancelled) {
+              term.writeln(
+                `${ANSI.brightRed}Failed to start Node.js shell: ${err instanceof Error ? err.message : String(err)}${ANSI.reset}`
+              );
+            }
+          }
+        };
+
+        void startContainerShell();
+
+        resizeDisposable = term.onResize(({ cols, rows }) => {
+          try {
+            wcProcessRef.current?.resize({ cols, rows });
+          } catch {
+            // ignore resize if process exited
+          }
+        });
+      }
+    }
+    // MODE 2: Real Interactive WebSocket PTY via Local Runtime Agent
+    else if (useWsPty && agentConfig) {
       ptyActiveRef.current = true;
       term.writeln(
-        `${ANSI.bold}${ANSI.green}Pituli Local Runtime Agent — Interactive PTY${ANSI.reset} ${ANSI.brightBlack}(Built by Shibbux)${ANSI.reset}`
-      );
-      term.writeln(
-        `${ANSI.brightBlack}Connecting WebSocket to ws://127.0.0.1:${agentConfig.port}/ws/pty (${agentConfig.workspaceRoot})...${ANSI.reset}`
+        `${ANSI.bold}${ANSI.green}Pituli Local Agent${ANSI.reset} ${ANSI.brightBlack}(${agentConfig.workspaceRoot})${ANSI.reset}`
       );
 
       ws = createLocalAgentWebSocket(agentConfig);
@@ -354,18 +446,16 @@ export function XTermTerminal({
             message?: string;
           };
           if (msg.type === 'ready') {
-            term.writeln(
-              `${ANSI.green}Session ready:${ANSI.reset} ${msg.shell || 'shell'} (${msg.pty ? 'node-pty true PTY' : 'interactive stdio shell'})`
-            );
+            term.writeln(`${ANSI.green}Connected${ANSI.reset} (${msg.shell || 'shell'})`);
           } else if (msg.type === 'data' && typeof msg.data === 'string') {
             term.write(msg.data);
             latestRef.current.onTerminalErrorChunk?.(msg.data);
           } else if (msg.type === 'port' && msg.port && msg.url) {
             latestRef.current.onPortDetected?.(msg.port, msg.url);
           } else if (msg.type === 'exit') {
-            term.writeln(`\r\n${ANSI.yellow}[shell exited with code ${msg.code ?? 0} — click Restart to spawn a fresh shell]${ANSI.reset}`);
+            term.writeln(`\r\n${ANSI.yellow}[exited with code ${msg.code ?? 0}]${ANSI.reset}`);
           } else if (msg.type === 'error' && msg.message) {
-            term.writeln(`\r\n${ANSI.brightRed}[agent error] ${msg.message}${ANSI.reset}`);
+            term.writeln(`\r\n${ANSI.brightRed}[error] ${msg.message}${ANSI.reset}`);
           }
         } catch {
           // ignore non-JSON frame
@@ -373,11 +463,11 @@ export function XTermTerminal({
       });
 
       ws.addEventListener('close', () => {
-        term.writeln(`\r\n${ANSI.brightBlack}[WebSocket PTY closed]${ANSI.reset}`);
+        term.writeln(`\r\n${ANSI.brightBlack}[session closed]${ANSI.reset}`);
       });
 
       ws.addEventListener('error', () => {
-        term.writeln(`\r\n${ANSI.brightRed}[WebSocket PTY connection error — verify pituli-agent.mjs is running]${ANSI.reset}`);
+        term.writeln(`\r\n${ANSI.brightRed}[connection error — check Local Agent]${ANSI.reset}`);
       });
 
       resizeDisposable = term.onResize(({ cols, rows }) => {
@@ -385,26 +475,21 @@ export function XTermTerminal({
           ws.send(JSON.stringify({ type: 'resize', sessionId, cols, rows }));
         }
       });
-    } else {
-      // Mode 2: Browser Shell OR HTTP Streaming Local Agent
+    }
+    // MODE 3: Browser Python / Utility Shell (or HTTP Local Agent fallback)
+    else {
       if (sessionKind === 'agent') {
         const cfg = latestRef.current.agentConfig;
-        term.writeln(
-          `${ANSI.bold}${ANSI.green}Pituli Local Runtime Agent (HTTP Stream)${ANSI.reset} ${ANSI.brightBlack}— Built by Shibbux${ANSI.reset}`
-        );
         if (cfg) {
           term.writeln(
-            `${ANSI.brightBlack}Connected to 127.0.0.1:${cfg.port} | root: ${cfg.workspaceRoot} | Run "cd companion && npm install" for full WebSocket PTY${ANSI.reset}`
+            `${ANSI.bold}${ANSI.green}Pituli Local Agent${ANSI.reset} ${ANSI.brightBlack}(${cfg.workspaceRoot})${ANSI.reset}`
           );
         } else {
-          term.writeln(`${ANSI.yellow}Local Agent disconnected. Pair in the Local Agent tab to run native commands.${ANSI.reset}`);
+          term.writeln(`${ANSI.yellow}Local Agent disconnected.${ANSI.reset}`);
         }
       } else {
         term.writeln(
-          `${ANSI.bold}${ANSI.cyan}Pituli Integrated Terminal${ANSI.reset} ${ANSI.brightBlack}— Built by Shibbux${ANSI.reset}`
-        );
-        term.writeln(
-          `${ANSI.brightBlack}Real Browser Shell (workspace fs, JS sandbox, Pyodide Python WASM). Type 'help' for commands.${ANSI.reset}`
+          `${ANSI.bold}${ANSI.cyan}Pituli Python & Utility Shell${ANSI.reset} ${ANSI.brightBlack}— Type 'help' for commands.${ANSI.reset}`
         );
       }
       writePrompt(term);
@@ -436,7 +521,15 @@ export function XTermTerminal({
     };
 
     const disposable = term.onData((data) => {
-      // In WebSocket PTY mode, forward all keystrokes directly to the real OS PTY
+      // Forward all keystrokes directly to real Container jsh PTY
+      if (useContainerPty) {
+        if (wcWriterRef.current) {
+          void wcWriterRef.current.write(data);
+        }
+        return;
+      }
+
+      // Forward all keystrokes directly to Local Agent WebSocket PTY
       if (ptyActiveRef.current) {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           wsRef.current.send(JSON.stringify({ type: 'input', sessionId, data }));
@@ -553,7 +646,26 @@ export function XTermTerminal({
     resizeObserver.observe(container);
 
     return () => {
+      cancelled = true;
       abortControllerRef.current?.abort();
+
+      if (wcWriterRef.current) {
+        try {
+          wcWriterRef.current.releaseLock();
+        } catch {
+          // ignore
+        }
+        wcWriterRef.current = null;
+      }
+      if (wcProcessRef.current) {
+        try {
+          wcProcessRef.current.kill();
+        } catch {
+          // ignore
+        }
+        wcProcessRef.current = null;
+      }
+
       if (wsRef.current) {
         try {
           if (wsRef.current.readyState === WebSocket.OPEN) {
@@ -573,7 +685,18 @@ export function XTermTerminal({
       fitAddonRef.current = null;
       ptyActiveRef.current = false;
     };
-  }, [sessionId, sessionKind, useWsPty, agentConfig?.port, agentConfig?.token]);
+  }, [
+    sessionId,
+    sessionKind,
+    projectId,
+    useWsPty,
+    useContainerPty,
+    containerReady,
+    containerError,
+    restartNonce,
+    agentConfig?.port,
+    agentConfig?.token,
+  ]);
 
   // Sync theme changes dynamically
   useEffect(() => {
@@ -602,27 +725,34 @@ export function XTermTerminal({
       const term = termRef.current;
       if (term) {
         term.clear();
-        redrawLine(term);
+        if (useContainerPty && wcWriterRef.current) {
+          void wcWriterRef.current.write('\x0c');
+        } else {
+          redrawLine(term);
+        }
       }
     }
-  }, [clearNonce]);
+  }, [clearNonce, useContainerPty]);
 
   // External stop (Ctrl+C) trigger
   useEffect(() => {
     if (stopNonce !== lastStopNonceRef.current) {
       lastStopNonceRef.current = stopNonce;
-      if (ptyActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+      if (useContainerPty && wcWriterRef.current) {
+        void wcWriterRef.current.write('\x03');
+      } else if (ptyActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'input', sessionId, data: '\x03' }));
       } else if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
     }
-  }, [stopNonce, sessionId]);
+  }, [stopNonce, sessionId, useContainerPty]);
 
-  // External restart shell trigger
+  // External restart shell trigger for WS / browser modes (container restarts via effect dependency)
   useEffect(() => {
     if (restartNonce !== lastRestartNonceRef.current) {
       lastRestartNonceRef.current = restartNonce;
+      if (useContainerPty) return;
       const term = termRef.current;
       if (ptyActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN && term) {
         term.clear();
@@ -642,16 +772,23 @@ export function XTermTerminal({
         writePrompt(term);
       }
     }
-  }, [restartNonce, sessionId]);
+  }, [restartNonce, sessionId, useContainerPty]);
 
-  // Execute a user-approved command (from AI approval card, Project Scripts click, or Smart Run)
+  // Execute a user-approved command (from Install button, Project Scripts, AI Approval Card, or Smart Run)
   useEffect(() => {
     if (!approvedCommand || !isActive || approvedCommand.id === lastApprovedCmdIdRef.current) return;
     lastApprovedCmdIdRef.current = approvedCommand.id;
     const term = termRef.current;
     if (!term) return;
 
-    if (ptyActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+    if (useContainerPty) {
+      if (wcWriterRef.current) {
+        void wcWriterRef.current.write(`${approvedCommand.command}\r`);
+        term.focus();
+      } else {
+        wcPendingCommandsRef.current.push(approvedCommand.command);
+      }
+    } else if (ptyActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
           type: 'input',
@@ -665,9 +802,9 @@ export function XTermTerminal({
       void runLineRef.current(approvedCommand.command);
       term.focus();
     }
-  }, [approvedCommand, isActive, sessionId]);
+  }, [approvedCommand, isActive, sessionId, useContainerPty]);
 
-  // Stream IDE Run / Preview logs into the primary browser terminal session
+  // Stream IDE Run / Preview logs into the primary browser utility session
   useEffect(() => {
     if (!externalLogs || externalLogs.length === 0 || !termRef.current || ptyActiveRef.current) return;
     const term = termRef.current;

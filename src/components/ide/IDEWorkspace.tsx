@@ -47,6 +47,11 @@ import { downloadSingleFile, exportProjectAsZip, importProjectFromZip } from '..
 import { runPythonInBrowser } from '../../services/pyodideRunner';
 import { buildSandboxedPreviewHtml, runJavaScriptInSandbox } from '../../services/previewBuilder';
 import type { LocalAgentConfig } from '../../services/terminalEngine';
+import { webContainerRuntime } from '../../services/webContainerRuntime';
+import {
+  analyzeProjectEnvironment,
+  type EnvironmentState,
+} from '../../services/environmentManager';
 import {
   createSafeId,
   detectLanguageFromPath,
@@ -62,8 +67,9 @@ import { FileExplorer } from './FileExplorer';
 import { SourceControlPanel } from './SourceControlPanel';
 import { CodeEditor } from './CodeEditor';
 import { AIAssistantPanel } from './AIAssistantPanel';
-import { TerminalPanel, type BottomPanelTab } from './TerminalPanel';
+import { TerminalPanel, type ApprovedTerminalCommand, type BottomPanelTab } from './TerminalPanel';
 import { GitHubModal } from './GitHubModal';
+import type { SettingsTabId } from './SettingsModal';
 
 interface IDEWorkspaceProps {
   project: ProjectRecord;
@@ -71,7 +77,7 @@ interface IDEWorkspaceProps {
   onUpdateProject: (updated: ProjectRecord) => void;
   onSwitchProject: (next: ProjectRecord) => void;
   onBackToDashboard: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTabId) => void;
   onOpenAuth: () => void;
   onCloudProjectCreated: (cloudProj: ProjectRecord) => void;
 }
@@ -120,13 +126,37 @@ export function IDEWorkspace({
   const [agentConfig, setAgentConfig] = useState<LocalAgentConfig | null>(null);
   const [detectedPorts, setDetectedPorts] = useState<DetectedPort[]>([]);
   const [activePreviewUrl, setActivePreviewUrl] = useState<string | null>(null);
-  const [approvedCommand, setApprovedCommand] = useState<{
-    id: number;
-    command: string;
-    preferAgent?: boolean;
-  } | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [approvedCommand, setApprovedCommand] = useState<ApprovedTerminalCommand | null>(null);
 
-  // Diagnostics / Problems (Monaco markers + parsed compiler/runtime errors)
+  // Automatic Browser Environment Manager state
+  const envProfile = useMemo(() => analyzeProjectEnvironment(project.files), [project.files]);
+  const [envStatus, setEnvStatus] = useState<EnvironmentState['status']>(() =>
+    webContainerRuntime.checkSupport().supported ? 'booting' : 'unsupported'
+  );
+  const [envStatusMessage, setEnvStatusMessage] = useState<string>(() => {
+    const check = webContainerRuntime.checkSupport();
+    return check.supported ? 'Initializing browser Node.js environment...' : check.reason || 'Browser Node.js unavailable';
+  });
+  const [envError, setEnvError] = useState<string | null>(() => {
+    const check = webContainerRuntime.checkSupport();
+    return check.supported ? null : check.reason || null;
+  });
+  const [hasNodeModules, setHasNodeModules] = useState<boolean>(false);
+
+  const envState: EnvironmentState = useMemo(
+    () => ({
+      status: envStatus,
+      statusMessage: envStatusMessage,
+      error: envError,
+      supported: webContainerRuntime.checkSupport().supported,
+      hasNodeModules,
+      profile: envProfile,
+    }),
+    [envStatus, envStatusMessage, envError, hasNodeModules, envProfile]
+  );
+
+  // Diagnostics / Problems (Editor markers + parsed compiler/runtime errors)
   const [editorProblemsByFile, setEditorProblemsByFile] = useState<Record<string, ProblemItem[]>>({});
   const [runtimeProblems, setRuntimeProblems] = useState<ProblemItem[]>([]);
 
@@ -136,7 +166,7 @@ export function IDEWorkspace({
       id: 'init_log',
       type: 'system',
       channel: 'runtime',
-      text: `Pituli opened "${project.name}" (${project.mode === 'local' ? 'Local Computer Disk' : project.mode === 'cloud' ? 'Firebase Cloud' : 'Browser IndexedDB'}).`,
+      text: `Opened "${project.name}".`,
       timestamp: Date.now(),
     },
   ]);
@@ -152,17 +182,27 @@ export function IDEWorkspace({
   const [githubOpen, setGithubOpen] = useState(false);
 
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const containerSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const projectFilesRef = useRef(project.files);
+  projectFilesRef.current = project.files;
 
   // Sync open tabs when switching to a different project ID
   useEffect(() => {
-    const first = project.files[0]?.path ?? null;
-    setOpenPaths(first ? [first] : []);
-    setActiveFilePath(first);
+    const preferred =
+      project.files.find((f) => f.path === 'src/App.jsx' || f.path === 'src/App.tsx' || f.path === 'index.js' || f.path === 'main.py')
+        ?.path ??
+      project.files[0]?.path ??
+      null;
+    setOpenPaths(preferred ? [preferred] : []);
+    setActiveFilePath(preferred);
     setPendingDiff(null);
     setEditorProblemsByFile({});
     setRuntimeProblems([]);
     setActivePreviewUrl(null);
-    if (project.files.some((f) => f.path.endsWith('.html'))) {
+    setPreviewError(null);
+    setDetectedPorts([]);
+    const hasPkg = project.files.some((f) => f.path.toLowerCase() === 'package.json');
+    if (!hasPkg && project.files.some((f) => f.path.endsWith('.html'))) {
       setTerminalTab('preview');
     } else {
       setTerminalTab('console');
@@ -212,7 +252,10 @@ export function IDEWorkspace({
       const urls = detectLocalhostUrls(chunk);
       for (const found of urls) {
         if (!agentConfig || found.port !== agentConfig.port) {
-          handlePortDetected(found.port, found.url);
+          // Only attach 127.0.0.1 URLs from Local Agent (WebContainer URLs arrive via server-ready event)
+          if (agentConfig) {
+            handlePortDetected(found.port, found.url);
+          }
         }
       }
       const parsed = parseProblemsFromOutput(chunk, 'terminal', project.files, activeFilePath || undefined);
@@ -227,6 +270,121 @@ export function IDEWorkspace({
     },
     [agentConfig, activeFilePath, project.files, handlePortDetected]
   );
+
+  // Automatic Browser Node.js Environment Boot & Project Mount
+  useEffect(() => {
+    const check = webContainerRuntime.checkSupport();
+    if (!check.supported) {
+      setEnvStatus('unsupported');
+      setEnvStatusMessage('Browser Node.js requires Cross-Origin Isolation');
+      setEnvError(check.reason || null);
+      return;
+    }
+
+    let cancelled = false;
+    const initEnv = async () => {
+      setEnvError(null);
+      setEnvStatus('booting');
+      setEnvStatusMessage('Booting browser Node.js runtime...');
+      try {
+        await webContainerRuntime.boot();
+        if (cancelled) return;
+        setEnvStatus('mounting');
+        setEnvStatusMessage(`Mounting ${projectFilesRef.current.length} project files...`);
+        await webContainerRuntime.mountProject(project.id, projectFilesRef.current);
+        if (cancelled) return;
+        const depsInstalled = await webContainerRuntime.hasNodeModules();
+        if (cancelled) return;
+        setHasNodeModules(depsInstalled);
+        setEnvStatus('ready');
+        setEnvStatusMessage(
+          depsInstalled ? 'Node.js runtime ready · dependencies installed' : 'Node.js runtime ready'
+        );
+        appendLog('system', `Mounted "${project.name}" into browser Node.js environment.`, 'runtime');
+      } catch (err) {
+        if (cancelled) return;
+        const message = err instanceof Error ? err.message : 'Failed to initialize browser Node.js environment.';
+        setEnvStatus('error');
+        setEnvStatusMessage('Runtime initialization failed');
+        setEnvError(message);
+        appendLog('stderr', message, 'runtime');
+      }
+    };
+
+    void initEnv();
+
+    // Periodically check node_modules status when user runs npm install manually in terminal
+    const depCheckInterval = setInterval(() => {
+      if (webContainerRuntime.isBooted()) {
+        void webContainerRuntime.hasNodeModules().then((present) => {
+          setHasNodeModules((prev) => {
+            if (prev !== present) {
+              setEnvStatusMessage(
+                present ? 'Node.js runtime ready · dependencies installed' : 'Node.js runtime ready'
+              );
+            }
+            return present;
+          });
+        });
+      }
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(depCheckInterval);
+    };
+  }, [project.id, project.name, appendLog]);
+
+  // Subscribe to WebContainer server-ready, port open/close, preview errors, and runtime errors
+  useEffect(() => {
+    const unsubReady = webContainerRuntime.subscribeServerReady(({ port, url }) => {
+      setDetectedPorts((prev) => {
+        const filtered = prev.filter((p) => p.port !== port);
+        return [...filtered, { port, url, label: `preview:${port}`, detectedAt: Date.now() }];
+      });
+      setActivePreviewUrl(url);
+      setPreviewError(null);
+      setShowSplitPreview(true);
+      appendLog('system', `Dev server listening on port ${port}: ${url}`, 'preview');
+      notify(`Dev server ready on :${port}`, 'success', 'Live Preview opened with hot reload.');
+    });
+
+    const unsubPort = webContainerRuntime.subscribePort(({ port, type, url }) => {
+      if (type === 'open') {
+        setDetectedPorts((prev) => {
+          if (prev.some((p) => p.port === port && p.url === url)) return prev;
+          return [...prev.filter((p) => p.port !== port), { port, url, label: `preview:${port}`, detectedAt: Date.now() }];
+        });
+      } else {
+        setDetectedPorts((prev) => prev.filter((p) => p.port !== port));
+        setActivePreviewUrl((curr) => (curr === url ? null : curr));
+        appendLog('info', `Server on port ${port} stopped.`, 'preview');
+      }
+    });
+
+    const unsubPreviewErr = webContainerRuntime.subscribePreviewError((msg) => {
+      const text =
+        'message' in msg && typeof msg.message === 'string'
+          ? msg.message
+          : JSON.stringify(msg);
+      setPreviewError(text);
+      appendLog('stderr', `[preview] ${text}`, 'preview');
+      handleTerminalErrorChunk(text);
+    });
+
+    const unsubRuntimeErr = webContainerRuntime.subscribeRuntimeError((message) => {
+      setPreviewError(message);
+      appendLog('stderr', `[runtime] ${message}`, 'runtime');
+      handleTerminalErrorChunk(message);
+    });
+
+    return () => {
+      unsubReady();
+      unsubPort();
+      unsubPreviewErr();
+      unsubRuntimeErr();
+    };
+  }, [appendLog, notify, handleTerminalErrorChunk]);
 
   const handleDiagnosticsChange = useCallback((filePath: string, items: ProblemItem[]) => {
     setEditorProblemsByFile((prev) => ({ ...prev, [filePath]: items }));
@@ -244,7 +402,7 @@ export function IDEWorkspace({
           await saveBrowserProject({ ...updatedProject, mode: 'browser' });
         }
       } else if (updatedProject.mode === 'cloud') {
-        if (!user) throw new Error('Sign in to save changes to your Firebase Cloud Workspace.');
+        if (!user) throw new Error('Sign in to save changes to your Cloud Workspace.');
         await saveCloudFile(user.uid, updatedProject.id, targetFile, isNew);
         if (isNew) {
           await syncCloudProjectFileCount(updatedProject.id, updatedProject.files.length);
@@ -267,15 +425,19 @@ export function IDEWorkspace({
       onUpdateProject(updatedProj);
       if (project.mode === 'local' && localSession?.writeCapability === 'fallback') {
         notify(
-          `Saved ${activeFile.name} in local session`,
+          `Saved ${activeFile.name}`,
           'success',
-          'Use Download File or Export ZIP to write back to disk (embedded preview restricts direct disk overwrite).'
+          'Use Export ZIP or Download File to save changes back to disk.'
         );
       } else {
         notify(`Saved ${activeFile.name}`, 'success');
       }
       if (activeFile.language === 'html' || activeFile.language === 'css' || activeFile.language === 'javascript') {
         setPreviewNonce((n) => n + 1);
+      }
+      // Immediately flush saved file into WebContainer FS for instant Vite HMR
+      if (webContainerRuntime.isBooted()) {
+        void webContainerRuntime.syncFileWrite(activeFile.path, activeFile.content);
       }
     } catch (err) {
       notify('Save failed', 'error', err instanceof Error ? err.message : 'Unable to save file');
@@ -290,6 +452,9 @@ export function IDEWorkspace({
     try {
       for (const f of dirtyFiles) {
         await persistFile({ ...f, dirty: false }, updatedProj, false);
+        if (webContainerRuntime.isBooted()) {
+          await webContainerRuntime.syncFileWrite(f.path, f.content);
+        }
       }
       onUpdateProject(updatedProj);
       notify(`Saved ${dirtyFiles.length} file${dirtyFiles.length === 1 ? '' : 's'}`, 'success');
@@ -304,6 +469,14 @@ export function IDEWorkspace({
     );
     const nextProject: ProjectRecord = { ...project, files: nextFiles, updatedAt: Date.now() };
     onUpdateProject(nextProject);
+
+    // Live-sync edits to the browser Node.js filesystem so Vite HMR hot-reloads smoothly
+    if (webContainerRuntime.isBooted()) {
+      if (containerSyncTimerRef.current) clearTimeout(containerSyncTimerRef.current);
+      containerSyncTimerRef.current = setTimeout(() => {
+        void webContainerRuntime.syncFileWrite(filePath, value);
+      }, 120);
+    }
 
     if (settings.autoSave && project.mode !== 'local') {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -375,6 +548,9 @@ export function IDEWorkspace({
     };
     try {
       await persistFile(newFile, nextProject, true);
+      if (webContainerRuntime.isBooted()) {
+        await webContainerRuntime.syncFileWrite(newFile.path, newFile.content);
+      }
       onUpdateProject(nextProject);
       handleSelectFile(newFile.path);
       notify(`Created ${newFile.path}`, 'success');
@@ -386,6 +562,9 @@ export function IDEWorkspace({
   const handleCreateFolder = async (folderPath: string) => {
     const norm = normalizeFilePath(folderPath);
     if (!norm) return;
+    if (webContainerRuntime.isBooted()) {
+      await webContainerRuntime.syncCreateFolder(norm);
+    }
     if (project.mode === 'local' && localSession) {
       try {
         await createLocalFolder(localSession, norm);
@@ -427,6 +606,9 @@ export function IDEWorkspace({
       } else {
         await saveBrowserProject(nextProject);
       }
+      if (webContainerRuntime.isBooted()) {
+        await webContainerRuntime.syncRenameFile(oldPath, norm, target.content);
+      }
       onUpdateProject(nextProject);
       setOpenPaths((prev) => prev.map((p) => (p === oldPath ? norm : p)));
       if (activeFilePath === oldPath) setActiveFilePath(norm);
@@ -453,6 +635,9 @@ export function IDEWorkspace({
       } else {
         await saveBrowserProject(nextProject);
       }
+      if (webContainerRuntime.isBooted()) {
+        await webContainerRuntime.syncDeleteFile(filePath);
+      }
       onUpdateProject(nextProject);
       handleCloseTab(filePath);
       notify(`Deleted ${target.name}`, 'info');
@@ -461,16 +646,28 @@ export function IDEWorkspace({
     }
   };
 
-  // Triggered ONLY by explicit user click (AI Approval Card, Project Scripts button, or Run button)
+  // Triggered ONLY by explicit user click (Install button, Project Scripts, AI Approval Card, or Run button)
   const handleRunApprovedCommand = useCallback(
-    (command: string, preferAgent = true) => {
+    (command: string, targetKind?: 'container' | 'browser' | 'agent') => {
+      const containerAvailable = envStatus === 'ready' || envStatus === 'installing';
+      const resolvedKind =
+        targetKind ||
+        (containerAvailable ? 'container' : agentConfig ? 'agent' : 'browser');
       setTerminalCollapsed(false);
       setTerminalTab('console');
-      setApprovedCommand({ id: Date.now(), command, preferAgent });
-      appendLog('command', `$ ${command}`, preferAgent && agentConfig ? 'agent' : 'runtime');
+      setApprovedCommand({ id: Date.now(), command, targetKind: resolvedKind });
+      appendLog('command', `$ ${command}`, resolvedKind === 'agent' ? 'agent' : 'runtime');
     },
-    [agentConfig, appendLog]
+    [envStatus, agentConfig, appendLog]
   );
+
+  const handleInstallDependencies = useCallback(() => {
+    if (envStatus !== 'ready') {
+      notify('Node.js environment is still initializing', 'info');
+      return;
+    }
+    handleRunApprovedCommand('npm install', 'container');
+  }, [envStatus, handleRunApprovedCommand, notify]);
 
   const handleDebugWithAi = useCallback(
     (errorSummary: string, filePath?: string, line?: number) => {
@@ -489,7 +686,7 @@ export function IDEWorkspace({
   );
 
   const handleRunActiveFile = useCallback(async () => {
-    if (!activeFile) {
+    if (!activeFile && !envProfile.hasPackageJson) {
       notify('Open a file to run', 'info');
       return;
     }
@@ -498,37 +695,67 @@ export function IDEWorkspace({
     setIsRunning(true);
 
     try {
-      if (activeFile.language === 'html' || activeFile.language === 'css') {
+      const containerReadyNow = envStatus === 'ready';
+
+      // 1. Node.js / Vite / React project with package.json running inside browser Node.js container
+      if (envProfile.hasPackageJson && containerReadyNow) {
+        if (envProfile.totalDependencies > 0 && !hasNodeModules) {
+          setTerminalTab('console');
+          notify(
+            'Install dependencies first',
+            'info',
+            'Click "Install Dependencies" in the terminal bar to run npm install.'
+          );
+          appendLog('info', 'package.json detected. Click "Install Dependencies" to run npm install.', 'runtime');
+        } else if (envProfile.recommendedDevCommand) {
+          handleRunApprovedCommand(envProfile.recommendedDevCommand, 'container');
+        } else if (activeFile && /\.(js|mjs|cjs)$/i.test(activeFile.path)) {
+          handleRunApprovedCommand(`node ${activeFile.path}`, 'container');
+        } else {
+          setTerminalTab('console');
+          appendLog('info', 'Node.js runtime is ready. Enter a command in the terminal.', 'runtime');
+        }
+      } else if (activeFile && (activeFile.language === 'html' || activeFile.language === 'css')) {
         setActivePreviewUrl(null);
         setPreviewNonce((n) => n + 1);
         if (!showSplitPreview) setTerminalTab('preview');
-        appendLog('command', `> Refreshing sandboxed live preview (${activeFile.path})`, 'preview');
-      } else if (activeFile.language === 'python' && !(agentConfig && project.mode === 'local')) {
+        appendLog('command', `> Refreshing preview (${activeFile.path})`, 'preview');
+      } else if (activeFile && activeFile.language === 'python' && !(agentConfig && project.mode === 'local')) {
         setTerminalTab('console');
-        appendLog('command', `$ python3 ${activeFile.path} (Pyodide WebAssembly)`, 'runtime');
+        appendLog('command', `$ python ${activeFile.path}`, 'runtime');
         const result = await runPythonInBrowser(
           activeFile.content,
           project.files.map((f) => ({ path: f.path, content: f.content })),
           (statusMsg) => appendLog('info', statusMsg, 'runtime')
         );
+        result.warnings.forEach((w) => appendLog('info', w, 'runtime'));
         result.stdout.forEach((line) => appendLog('stdout', line, 'runtime'));
         result.stderr.forEach((line) => {
           appendLog('stderr', line, 'runtime');
           handleTerminalErrorChunk(line);
         });
-        appendLog('system', `Python execution completed in ${result.durationMs}ms.`, 'runtime');
-      } else if (activeFile.language === 'javascript' && !(agentConfig && project.mode === 'local')) {
+        appendLog('system', `Finished in ${result.durationMs}ms.`, 'runtime');
+      } else if (activeFile && activeFile.language === 'javascript' && containerReadyNow) {
         if (project.files.some((f) => f.path.toLowerCase() === 'index.html') && activeFile.path !== 'index.js') {
           setActivePreviewUrl(null);
           setPreviewNonce((n) => n + 1);
           if (!showSplitPreview) setTerminalTab('preview');
-          appendLog('command', `> Reloading HTML preview with ${activeFile.path}`, 'preview');
+          appendLog('command', `> Reloading preview (${activeFile.path})`, 'preview');
+        } else {
+          handleRunApprovedCommand(`node ${activeFile.path}`, 'container');
+        }
+      } else if (activeFile && activeFile.language === 'javascript' && !(agentConfig && project.mode === 'local')) {
+        if (project.files.some((f) => f.path.toLowerCase() === 'index.html') && activeFile.path !== 'index.js') {
+          setActivePreviewUrl(null);
+          setPreviewNonce((n) => n + 1);
+          if (!showSplitPreview) setTerminalTab('preview');
+          appendLog('command', `> Reloading preview (${activeFile.path})`, 'preview');
         } else {
           setTerminalTab('console');
-          appendLog('command', `$ sandbox-js ${activeFile.path}`, 'runtime');
+          appendLog('command', `$ run ${activeFile.path}`, 'runtime');
           const { logs: runLogs } = await runJavaScriptInSandbox(activeFile.content);
           if (runLogs.length === 0) {
-            appendLog('info', '(Script finished with no console output)', 'runtime');
+            appendLog('info', '(No output)', 'runtime');
           } else {
             runLogs.forEach((l) => {
               appendLog(l.level, l.text, 'runtime');
@@ -536,23 +763,19 @@ export function IDEWorkspace({
             });
           }
         }
-      } else if (agentConfig) {
+      } else if (activeFile && agentConfig) {
         const nativeCmd = getNativeRunCommandForFile(activeFile);
         if (nativeCmd) {
-          handleRunApprovedCommand(nativeCmd, true);
+          handleRunApprovedCommand(nativeCmd, 'agent');
         } else {
           setTerminalTab('console');
-          appendLog(
-            'info',
-            `Opened Local Agent terminal. Run your custom command for ${activeFile.path}.`,
-            'agent'
-          );
+          appendLog('info', `Run your command for ${activeFile.path} in the Local Agent terminal.`, 'agent');
         }
-      } else {
+      } else if (activeFile) {
         setTerminalTab('matrix');
         appendLog(
           'info',
-          `${activeFile.language.toUpperCase()} edits natively in Monaco, but compiling/executing it requires the optional Pituli Local Runtime Agent (127.0.0.1).`,
+          `Connect Local Agent to compile and run ${activeFile.language.toUpperCase()} files.`,
           'runtime'
         );
       }
@@ -566,6 +789,9 @@ export function IDEWorkspace({
   }, [
     activeFile,
     agentConfig,
+    envProfile,
+    envStatus,
+    hasNodeModules,
     project.files,
     project.mode,
     showSplitPreview,
@@ -593,7 +819,7 @@ export function IDEWorkspace({
       const cloudProj = await createCloudProject(user.uid, project);
       onCloudProjectCreated(cloudProj);
       onSwitchProject(cloudProj);
-      notify('Project saved to Firebase Cloud', 'success', 'You are now editing the cloud-synced copy.');
+      notify('Project saved to Cloud', 'success');
     } catch (err) {
       notify('Cloud sync failed', 'error', err instanceof Error ? err.message : '');
     }
@@ -772,8 +998,8 @@ export function IDEWorkspace({
 
           <button
             type="button"
-            onClick={onOpenSettings}
-            title="Workspace settings"
+            onClick={() => onOpenSettings('editor')}
+            title="Settings"
             className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"
           >
             <Settings className="w-4 h-4" />
@@ -781,7 +1007,7 @@ export function IDEWorkspace({
 
           <button
             type="button"
-            onClick={user ? onOpenSettings : onOpenAuth}
+            onClick={user ? () => onOpenSettings('account') : onOpenAuth}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <UserIcon className="w-3.5 h-3.5" />
@@ -920,7 +1146,7 @@ export function IDEWorkspace({
                   onImportZip={(file) => void handleImportZipInIde(file)}
                   onSyncToCloud={() => void handleSyncToCloud()}
                   canSyncToCloud={Boolean(user)}
-                  onRunCommand={(cmd) => handleRunApprovedCommand(cmd, true)}
+                  onRunCommand={(cmd) => handleRunApprovedCommand(cmd)}
                 />
               )}
             </div>
@@ -979,7 +1205,7 @@ export function IDEWorkspace({
                 >
                   <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs shrink-0">
                     <span className="font-mono truncate text-slate-700 dark:text-slate-200">
-                      {activePreviewUrl || 'Sandboxed Live Preview'}
+                      {activePreviewUrl || 'Live Preview'}
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
@@ -1004,9 +1230,10 @@ export function IDEWorkspace({
                     {activePreviewUrl ? (
                       <iframe
                         key={`split-url-${activePreviewUrl}-${previewNonce}`}
-                        title="Pituli Split Localhost Preview"
+                        title="Pituli Split Live Preview"
                         src={activePreviewUrl}
-                        sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
+                        allow="cross-origin-isolated"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
                         className="w-full h-full border-0"
                       />
                     ) : (
@@ -1043,6 +1270,7 @@ export function IDEWorkspace({
             className="shrink-0 overflow-hidden"
           >
             <TerminalPanel
+              projectId={project.id}
               projectName={project.name}
               workspaceMode={project.mode}
               theme={settings.theme}
@@ -1051,8 +1279,10 @@ export function IDEWorkspace({
               problems={allProblems}
               detectedPorts={detectedPorts}
               activePreviewUrl={activePreviewUrl}
+              previewError={previewError}
               showSplitPreview={showSplitPreview}
               agentConfig={agentConfig}
+              envState={envState}
               approvedCommand={approvedCommand}
               activeTab={terminalTab}
               isCollapsed={terminalCollapsed}
@@ -1067,7 +1297,10 @@ export function IDEWorkspace({
               onToggleMaximize={() => setTerminalMaximized((v) => !v)}
               onToggleSplitPreview={() => setShowSplitPreview((v) => !v)}
               onSelectPreviewUrl={setActivePreviewUrl}
+              onDismissPreviewError={() => setPreviewError(null)}
               onAgentConfigChange={setAgentConfig}
+              onInstallDependencies={handleInstallDependencies}
+              onRunScriptCommand={(cmd) => handleRunApprovedCommand(cmd, 'container')}
               onClearLogs={() => setLogs([])}
               onClearRuntimeProblems={() => setRuntimeProblems([])}
               onRunActiveFile={() => void handleRunActiveFile()}
@@ -1110,7 +1343,8 @@ export function IDEWorkspace({
                 onApproveEdit={handleApproveDiff}
                 onRejectEdit={() => setPendingDiff(null)}
                 onCopyText={(t) => void handleCopyText(t)}
-                onApproveTerminalCommand={(cmd) => handleRunApprovedCommand(cmd, true)}
+                onOpenAiSettings={() => onOpenSettings('ai')}
+                onApproveTerminalCommand={(cmd) => handleRunApprovedCommand(cmd)}
                 externalPromptRequest={externalAiReq}
               />
             </div>

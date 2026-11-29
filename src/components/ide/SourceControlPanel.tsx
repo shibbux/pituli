@@ -153,7 +153,7 @@ export function SourceControlPanel({
           </div>
 
           {dirtyFiles.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">All open workspace files are saved.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">All files saved.</p>
           ) : (
             <div className="space-y-0.5">
               {dirtyFiles.map((f) => (
@@ -189,10 +189,8 @@ export function SourceControlPanel({
 
           {!agentConfig ? (
             <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-2">
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                Pair the optional <span className="font-mono">Pituli Local Agent</span> on{' '}
-                <span className="font-mono">127.0.0.1</span> to view real local{' '}
-                <span className="font-mono">git status</span>, inspect diffs, and create commits.
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Connect Local Agent for local Git status, diffs, and commits.
               </p>
               <button
                 type="button"
@@ -280,14 +278,11 @@ export function SourceControlPanel({
           )}
         </div>
 
-        {/* GitHub Remote Integration */}
+        {/* GitHub Remote */}
         <div className="p-3 space-y-2">
           <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            GitHub Remote
+            GitHub
           </span>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-            Import public repositories with zero config, or connect optional GitHub OAuth to commit &amp; push files directly.
-          </p>
           <button
             type="button"
             onClick={onOpenGitHubModal}

@@ -75,7 +75,7 @@ export async function ensureStarterBrowserProject(): Promise<ProjectRecord[]> {
   const starter = await createBrowserProjectFromTemplate(
     'Focus Timer Starter',
     'html-js',
-    'Local browser workspace stored inside IndexedDB — runs offline and requires no server.'
+    'Browser starter project ready to edit and preview.'
   );
   return [starter];
 }

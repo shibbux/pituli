@@ -529,7 +529,7 @@ export function LandingPage({
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
-                    <span>Privacy switch: your files are only shared with AI when you enable Context</span>
+                    <span>Bring your own API key (Gemini, OpenAI, OpenRouter, Groq, or custom endpoints)</span>
                   </li>
                 </ul>
               </div>
@@ -830,7 +830,7 @@ export function LandingPage({
               onClick={() => onLaunchStarter('python')}
               className="hover:text-slate-900 dark:hover:text-slate-200"
             >
-              Python Sandbox
+              Python Starter
             </button>
             <button
               type="button"

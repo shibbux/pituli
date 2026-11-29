@@ -97,6 +97,17 @@ function isOriginAllowedForMutation(req: Request): boolean {
 async function createServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Cross-Origin Isolation headers required for in-browser Node.js runtime (SharedArrayBuffer).
+  // Skip OAuth popup callback so window.opener.postMessage remains functional.
+  app.use((req: Request, res: Response, next) => {
+    if (!req.path.startsWith('/auth/github/callback')) {
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+      res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 

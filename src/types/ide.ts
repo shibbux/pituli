@@ -51,6 +51,24 @@ export interface EditorSettings {
   aiContextAuthorized: boolean;
 }
 
+export type AiProviderId =
+  | 'default'
+  | 'gemini'
+  | 'openai'
+  | 'openrouter'
+  | 'groq'
+  | 'custom';
+
+export interface AiProviderConfig {
+  provider: AiProviderId;
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+  temperature: number;
+  customInstructions: string;
+  rememberKey: boolean;
+}
+
 export type AiActionType =
   | 'chat'
   | 'generate'

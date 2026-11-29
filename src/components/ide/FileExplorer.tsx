@@ -331,10 +331,10 @@ export function FileExplorer({
 
   const storageLabel =
     project.mode === 'local'
-      ? 'Local Disk (Device Only)'
+      ? 'Local Disk'
       : project.mode === 'cloud'
-        ? 'Firebase Cloud Workspace'
-        : 'Browser IndexedDB';
+        ? 'Cloud'
+        : 'Browser';
 
   return (
     <aside className="h-full flex flex-col bg-slate-100/70 dark:bg-[#0E1420] border-r border-slate-200 dark:border-slate-800 select-none overflow-hidden">
@@ -541,7 +541,7 @@ export function FileExplorer({
           <div className="flex-1 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800/70">
             {!searchQuery.trim() ? (
               <p className="p-4 text-xs text-slate-500 dark:text-slate-400">
-                Enter text to search across every open and closed file in this project.
+                Type to search files.
               </p>
             ) : searchResults.length === 0 ? (
               <p className="p-4 text-xs text-slate-500 dark:text-slate-400">No matches found.</p>

@@ -124,8 +124,8 @@ export function Dashboard({
             <p className="px-2.5 text-[11px] font-medium text-slate-500 mb-1.5">Workspaces</p>
             {[
               { id: 'all', label: 'All Projects', count: browserProjects.length + cloudProjects.length },
-              { id: 'browser', label: 'Browser IndexedDB', count: browserProjects.length },
-              { id: 'cloud', label: 'Firebase Cloud', count: cloudProjects.length },
+              { id: 'browser', label: 'Browser Storage', count: browserProjects.length },
+              { id: 'cloud', label: 'Cloud Storage', count: cloudProjects.length },
             ].map((item) => (
               <button
                 key={item.id}
@@ -243,21 +243,21 @@ export function Dashboard({
         </header>
 
         <main className="flex-1 p-6 max-w-6xl w-full mx-auto space-y-8 overflow-y-auto">
-          {/* Metrics & Mode Launchers */}
+          {/* Workspace Launchers */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500">Mode A · Local Computer</span>
+                  <span className="text-xs font-medium text-slate-500">Local Computer</span>
                   <Laptop className="w-4 h-4 text-blue-500" />
                 </div>
                 <h2 className="font-display font-semibold text-base mb-1">Open Local Folder</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {directFsReady
-                    ? 'Edit files straight from your disk using the File System Access API. Nothing is uploaded.'
+                    ? 'Open and edit any folder directly on your device.'
                     : inEmbeddedIframe
-                      ? 'Embedded preview detected: opens your local folder in safe on-device mode (use Export ZIP or open standalone tab for direct disk write-back).'
-                      : 'Opens your local folder via compatible folder reader (use Chrome/Edge desktop for direct disk write-back).'}
+                      ? 'Open a local folder in read/edit mode and export changes as ZIP.'
+                      : 'Open a local folder from your computer and export anytime.'}
                 </p>
               </div>
               <button
@@ -265,21 +265,21 @@ export function Dashboard({
                 onClick={() => void onOpenLocalFolder()}
                 className="w-full py-2 px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition-colors"
               >
-                Select Folder on Computer
+                Select Folder
               </button>
             </div>
 
             <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500">Mode B · Browser Storage</span>
+                  <span className="text-xs font-medium text-slate-500">Browser Storage</span>
                   <HardDrive className="w-4 h-4 text-emerald-500" />
                 </div>
                 <h2 className="font-display font-semibold text-base mb-1">
-                  <span className="font-mono tabular-nums">{browserProjects.length}</span> IndexedDB Projects
+                  <span className="font-mono tabular-nums">{browserProjects.length}</span> Browser Projects
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Stored locally in your browser across sessions with full ZIP import/export portability.
+                  Saved on your device with instant ZIP import and export.
                 </p>
               </div>
               <button
@@ -290,32 +290,32 @@ export function Dashboard({
                 }}
                 className="w-full py-2 px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition-colors"
               >
-                Create Browser Project
+                New Browser Project
               </button>
             </div>
 
             <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500">Mode C · Optional Cloud & AI</span>
+                  <span className="text-xs font-medium text-slate-500">Cloud &amp; AI</span>
                   <Cloud className="w-4 h-4 text-amber-500" />
                 </div>
                 <h2 className="font-display font-semibold text-base mb-1">
                   {user ? (
                     <>
                       <span className="font-mono tabular-nums">{cloudProjects.length}</span> Cloud ·{' '}
-                      <span className="font-mono tabular-nums">{aiToday}/50</span> AI Today
+                      <span className="font-mono tabular-nums">{aiToday}</span> AI Today
                     </>
                   ) : (
                     <>
-                      Cloud Off · <span className="font-mono tabular-nums">{aiToday}/50</span> AI Today
+                      Cloud Off · <span className="font-mono tabular-nums">{aiToday}</span> AI Today
                     </>
                   )}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {user
-                    ? `Signed in as ${profile?.email || user.email}. Cloud projects use private owner-only Firestore rules.`
-                    : 'Sign in with Google to save optional cloud copies and sync AI usage history.'}
+                    ? `Signed in as ${profile?.email || user.email}.`
+                    : 'Sign in with Google to sync private projects across devices.'}
                 </p>
               </div>
               {user ? (
@@ -455,7 +455,7 @@ export function Dashboard({
                             </button>
                           </td>
                           <td className="py-3 px-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                            {proj.mode === 'cloud' ? 'Firebase Cloud' : 'Browser IndexedDB'}
+                            {proj.mode === 'cloud' ? 'Cloud' : 'Browser'}
                             <span className="mx-1.5 text-slate-400">·</span>
                             <span className="font-mono text-[11px]">{proj.template}</span>
                           </td>
@@ -506,7 +506,7 @@ export function Dashboard({
                                 {proj.mode === 'browser' && user && (
                                   <button
                                     type="button"
-                                    title="Save copy to Firebase Cloud"
+                                    title="Save copy to Cloud"
                                     onClick={() => void onSyncBrowserToCloud(proj)}
                                     className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
                                   >
@@ -602,8 +602,8 @@ export function Dashboard({
                         : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    <p className="font-semibold">Browser IndexedDB</p>
-                    <p className="text-[11px] opacity-80">Free, private, on-device</p>
+                    <p className="font-semibold">Browser Storage</p>
+                    <p className="text-[11px] opacity-80">Saved on this device</p>
                   </button>
                   <button
                     type="button"
@@ -615,7 +615,7 @@ export function Dashboard({
                         : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    <p className="font-semibold">Firebase Cloud</p>
+                    <p className="font-semibold">Cloud Storage</p>
                     <p className="text-[11px] opacity-80">{user ? 'Synced to your account' : 'Sign in required'}</p>
                   </button>
                 </div>

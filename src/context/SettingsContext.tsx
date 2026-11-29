@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import type { EditorSettings } from '../types/ide';
+import type { AiProviderConfig, EditorSettings } from '../types/ide';
 
 const STORAGE_KEY = 'devspace_ai_settings_v1';
+const AI_CONFIG_STORAGE_KEY = 'pituli_ai_provider_v1';
 
 const DEFAULT_SETTINGS: EditorSettings = {
   theme: 'dark',
@@ -15,11 +16,25 @@ const DEFAULT_SETTINGS: EditorSettings = {
   aiContextAuthorized: true,
 };
 
+export const DEFAULT_AI_CONFIG: AiProviderConfig = {
+  provider: 'default',
+  apiKey: '',
+  model: '',
+  baseUrl: '',
+  temperature: 0.3,
+  customInstructions: '',
+  rememberKey: true,
+};
+
 interface SettingsContextValue {
   settings: EditorSettings;
   updateSettings: (patch: Partial<EditorSettings>) => void;
   toggleTheme: () => void;
   resetSettings: () => void;
+  aiConfig: AiProviderConfig;
+  updateAiConfig: (patch: Partial<AiProviderConfig>) => void;
+  clearAiKey: () => void;
+  resetAiConfig: () => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -37,6 +52,26 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return DEFAULT_SETTINGS;
   });
 
+  const [aiConfig, setAiConfig] = useState<AiProviderConfig>(() => {
+    try {
+      const saved = localStorage.getItem(AI_CONFIG_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<AiProviderConfig>;
+        return {
+          ...DEFAULT_AI_CONFIG,
+          ...parsed,
+          temperature:
+            typeof parsed.temperature === 'number' && !Number.isNaN(parsed.temperature)
+              ? Math.min(1, Math.max(0, parsed.temperature))
+              : DEFAULT_AI_CONFIG.temperature,
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_AI_CONFIG;
+  });
+
   useEffect(() => {
     const root = document.documentElement;
     if (settings.theme === 'dark') {
@@ -51,6 +86,22 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [settings]);
 
+  useEffect(() => {
+    try {
+      if (aiConfig.rememberKey) {
+        localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(aiConfig));
+      } else {
+        // Persist non-secret preferences only; keep API key strictly in memory
+        localStorage.setItem(
+          AI_CONFIG_STORAGE_KEY,
+          JSON.stringify({ ...aiConfig, apiKey: '' })
+        );
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  }, [aiConfig]);
+
   const updateSettings = (patch: Partial<EditorSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   };
@@ -63,8 +114,36 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     setSettings(DEFAULT_SETTINGS);
   };
 
+  const updateAiConfig = (patch: Partial<AiProviderConfig>) => {
+    setAiConfig((prev) => ({ ...prev, ...patch }));
+  };
+
+  const clearAiKey = () => {
+    setAiConfig((prev) => ({ ...prev, apiKey: '' }));
+  };
+
+  const resetAiConfig = () => {
+    setAiConfig(DEFAULT_AI_CONFIG);
+    try {
+      localStorage.removeItem(AI_CONFIG_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   return (
-    <SettingsContext.Provider value={{ settings, updateSettings, toggleTheme, resetSettings }}>
+    <SettingsContext.Provider
+      value={{
+        settings,
+        updateSettings,
+        toggleTheme,
+        resetSettings,
+        aiConfig,
+        updateAiConfig,
+        clearAiKey,
+        resetAiConfig,
+      }}
+    >
       {children}
     </SettingsContext.Provider>
   );

@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import type { EditorSettings, ProblemItem, ProjectFile, ProposedEdit } from '../../types/ide';
-import { getExecutionSupport } from '../../utils/language';
 
 interface JumpLocation {
   filePath: string;
@@ -112,8 +111,6 @@ export function CodeEditor({
     activeFile &&
     pendingDiff.filePath === activeFile.path;
 
-  const execSupport = activeFile ? getExecutionSupport(activeFile.language) : null;
-
   return (
     <section className="h-full flex flex-col bg-white dark:bg-[#0B0F17] overflow-hidden min-w-0">
       {/* Editor Tabs Bar */}
@@ -155,17 +152,10 @@ export function CodeEditor({
             <span className="truncate">{projectName}</span>
             <span aria-hidden="true">/</span>
             <span className="font-mono text-slate-800 dark:text-slate-200 truncate">{activeFile.path}</span>
-            {execSupport && (
-              <>
-                <span aria-hidden="true" className="hidden lg:inline">·</span>
-                <span
-                  title={execSupport.detail}
-                  className="hidden lg:inline text-[11px] text-slate-500 dark:text-slate-400 truncate"
-                >
-                  {activeFile.language} · {execSupport.label}
-                </span>
-              </>
-            )}
+            <span aria-hidden="true" className="hidden lg:inline">·</span>
+            <span className="hidden lg:inline text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              {activeFile.language}
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -220,7 +210,7 @@ export function CodeEditor({
             <GitCompare className="w-4 h-4 text-blue-500 shrink-0" />
             <div className="min-w-0">
               <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                AI Proposed Diff — Review before applying
+                Review Proposed Changes
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
                 {pendingDiff.summary}
@@ -264,10 +254,10 @@ export function CodeEditor({
               <Code2 className="w-6 h-6 text-slate-400" />
             </div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1.5">
-              No file open in editor
+              No file open
             </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mb-5">
-              Select a file from the Explorer sidebar or create a new source file to begin coding.
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mb-5">
+              Select a file from Explorer or create a new one.
             </p>
             <button
               type="button"
@@ -306,7 +296,7 @@ export function CodeEditor({
             onChange={(val) => onChangeContent(activeFile.path, val ?? '')}
             loading={
               <div className="h-full flex items-center justify-center text-xs text-slate-500">
-                Loading Monaco Editor...
+                Loading editor...
               </div>
             }
             options={{

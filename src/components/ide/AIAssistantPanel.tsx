@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   FileDiff,
+  KeyRound,
   Loader2,
   Lock,
   MessageSquarePlus,
@@ -16,7 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import type { AiActionType, AiChatMessage, ProjectFile, ProposedEdit } from '../../types/ide';
-import { requestAiAssist } from '../../services/aiService';
+import { AI_PROVIDER_PRESETS, isUsingCustomAiProvider, requestAiAssist } from '../../services/aiService';
+import { useSettings } from '../../context/SettingsContext';
 
 interface AIAssistantPanelProps {
   activeFile: ProjectFile | null;
@@ -30,6 +32,7 @@ interface AIAssistantPanelProps {
   onApproveEdit: (edit: ProposedEdit) => void;
   onRejectEdit: (filePath: string) => void;
   onCopyText: (text: string) => void;
+  onOpenAiSettings?: () => void;
   onApproveTerminalCommand?: (command: string) => void;
   externalPromptRequest?: { id: number; prompt: string; action: AiActionType; requestDiff: boolean } | null;
 }
@@ -93,9 +96,11 @@ export function AIAssistantPanel({
   onApproveEdit,
   onRejectEdit,
   onCopyText,
+  onOpenAiSettings,
   onApproveTerminalCommand,
   externalPromptRequest,
 }: AIAssistantPanelProps) {
+  const { aiConfig } = useSettings();
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [diffMode, setDiffMode] = useState(true);
@@ -103,6 +108,11 @@ export function AIAssistantPanel({
   const [dismissedCmdKeys, setDismissedCmdKeys] = useState<Record<string, boolean>>({});
   const lastExternalIdRef = useRef<number>(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const usingCustomKey = isUsingCustomAiProvider(aiConfig);
+  const activeProviderLabel = usingCustomKey
+    ? `${AI_PROVIDER_PRESETS[aiConfig.provider].label}${aiConfig.model ? ` · ${aiConfig.model}` : ''}`
+    : 'Built-in AI';
 
   const sendMessage = async (promptText: string, action: AiActionType = 'chat', wantDiff = diffMode) => {
     const trimmed = promptText.trim();
@@ -135,6 +145,7 @@ export function AIAssistantPanel({
         activeFile,
         projectFiles,
         requestDiff: shouldRequestDiff,
+        aiConfig,
       });
 
       let proposedEdit: ProposedEdit | undefined;
@@ -216,14 +227,31 @@ export function AIAssistantPanel({
         <div className="flex items-center gap-2 min-w-0">
           <Sparkles className="w-4 h-4 text-blue-500 shrink-0" />
           <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-            Pituli AI Assistant
+            Pituli AI
           </h2>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mr-1">
-            {dailyUsageCount}/{dailyLimit}
-          </span>
+          {!usingCustomKey && (
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mr-1">
+              {dailyUsageCount}/{dailyLimit}
+            </span>
+          )}
+          {onOpenAiSettings && (
+            <button
+              type="button"
+              title="AI Provider & API Key"
+              onClick={onOpenAiSettings}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                usingCustomKey
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800'
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">{usingCustomKey ? 'Key Set' : 'API Key'}</span>
+            </button>
+          )}
           <button
             type="button"
             title="New conversation"
@@ -245,7 +273,7 @@ export function AIAssistantPanel({
         </div>
       </div>
 
-      {/* Explicit Context Authorization Bar */}
+      {/* Context Bar */}
       <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 min-w-0">
           {contextAuthorized ? (
@@ -257,8 +285,8 @@ export function AIAssistantPanel({
             {contextAuthorized
               ? activeFile
                 ? `Context: ${activeFile.name}`
-                : 'Workspace context authorized'
-              : 'Private mode (no file sent)'}
+                : 'Context on'
+              : 'Context off'}
           </span>
         </div>
         <button
@@ -270,7 +298,7 @@ export function AIAssistantPanel({
               : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
           }`}
         >
-          {contextAuthorized ? 'Authorized' : 'Enable Context'}
+          {contextAuthorized ? 'On' : 'Off'}
         </button>
       </div>
 
@@ -292,13 +320,20 @@ export function AIAssistantPanel({
       {/* Chat Messages Stream */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-3.5 space-y-4">
         {renderedMessages.length === 0 ? (
-          <div className="py-6 text-center space-y-2">
-            <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-              Ask Pituli AI to debug, generate, or refactor code
+          <div className="py-8 text-center space-y-2">
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Ask Pituli AI anything about your code
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Code edits open as a side-by-side diff, and suggested terminal commands always require your explicit click to run.
-            </p>
+            {onOpenAiSettings && !usingCustomKey && (
+              <button
+                type="button"
+                onClick={onOpenAiSettings}
+                className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <KeyRound className="w-3 h-3" />
+                Connect your own API key
+              </button>
+            )}
           </div>
         ) : (
           renderedMessages.map((msg) => {
@@ -475,7 +510,7 @@ export function AIAssistantPanel({
         {loading && (
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
-            <span>Pituli AI is analyzing your request...</span>
+            <span>Thinking...</span>
           </div>
         )}
       </div>
@@ -488,17 +523,24 @@ export function AIAssistantPanel({
         }}
         className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-2 shrink-0"
       >
-        <div className="flex items-center justify-between text-[11px]">
-          <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 cursor-pointer">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 cursor-pointer shrink-0">
             <input
               type="checkbox"
               checked={diffMode}
               onChange={(e) => setDiffMode(e.target.checked)}
               className="rounded border-slate-400 accent-blue-600"
             />
-            <span>Propose file diff for review</span>
+            <span>Diff mode</span>
           </label>
-          <span className="text-slate-400">Server-proxied</span>
+          <button
+            type="button"
+            onClick={onOpenAiSettings}
+            title="Configure AI provider and API key"
+            className="text-slate-400 hover:text-blue-500 truncate max-w-[170px] font-mono text-[10px]"
+          >
+            {activeProviderLabel}
+          </button>
         </div>
 
         <div className="flex items-end gap-2">
@@ -512,7 +554,7 @@ export function AIAssistantPanel({
                 void sendMessage(input, diffMode ? 'diff' : 'chat', diffMode);
               }
             }}
-            placeholder="Ask a question, debug an error, or request a code edit..."
+            placeholder="Ask a question or request a code edit..."
             className="flex-1 resize-none rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
           />
           <button

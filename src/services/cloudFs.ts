@@ -137,7 +137,7 @@ export async function recordCloudAiUsage(
     await setDoc(doc(db, 'aiLogs', logId), {
       ownerId: uid,
       action,
-      model: model.slice(0, 80) || 'gemini-4-hydrogen',
+      model: model.slice(0, 80) || 'Pituli AI',
       filePath: (filePath || '').slice(0, 300),
       promptChars: Math.max(0, Math.min(Math.floor(promptChars), 100000)),
       createdAt: serverTimestamp(),

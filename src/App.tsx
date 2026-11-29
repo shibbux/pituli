@@ -7,7 +7,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LandingPage } from './components/LandingPage';
 import { Dashboard } from './components/Dashboard';
 import { AuthModal } from './components/AuthModal';
-import { SettingsModal } from './components/ide/SettingsModal';
+import { SettingsModal, type SettingsTabId } from './components/ide/SettingsModal';
 import { GitHubModal } from './components/ide/GitHubModal';
 import {
   createBrowserProjectFromTemplate,
@@ -44,8 +44,14 @@ function PituliAppInner() {
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>('editor');
   const [dashboardGithubOpen, setDashboardGithubOpen] = useState(false);
   const localFolderInputRef = useRef<HTMLInputElement>(null);
+
+  const openSettings = (tab: SettingsTabId = 'editor') => {
+    setSettingsInitialTab(tab);
+    setSettingsModalOpen(true);
+  };
 
   // Configure webkitdirectory attribute cleanly for cross-origin iframe / Firefox / Safari folder picking
   useEffect(() => {
@@ -103,9 +109,9 @@ function PituliAppInner() {
       setActiveProject(session.project);
       setView('ide');
       notify(
-        `Opened local folder "${session.project.name}"`,
+        `Opened "${session.project.name}"`,
         'success',
-        `${session.project.files.length} files loaded locally on your device. Embedded previews restrict direct disk overwrite — use Export ZIP or Download File to save changes back to disk, or open the app in a standalone tab for direct read/write.`
+        `${session.project.files.length} files loaded locally. Use Export ZIP to save changes back to disk.`
       );
     } catch (err) {
       notify(
@@ -117,8 +123,6 @@ function PituliAppInner() {
   };
 
   const handleOpenLocalFolder = async () => {
-    // Inside a cross-origin iframe (like AI Studio preview) or Safari/Firefox, synchronously open
-    // the standard OS folder picker (<input webkitdirectory>) inside this click gesture.
     if (!canUseDirectFileSystemAccess()) {
       localFolderInputRef.current?.click();
       return;
@@ -130,9 +134,9 @@ function PituliAppInner() {
       setActiveProject(session.project);
       setView('ide');
       notify(
-        `Opened local folder "${session.project.name}"`,
+        `Opened "${session.project.name}"`,
         'success',
-        `${session.project.files.length} source files loaded with direct disk read/write. Files never auto-upload.`
+        `${session.project.files.length} files loaded with direct disk save.`
       );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -207,7 +211,7 @@ function PituliAppInner() {
     try {
       const cloudCopy = await createCloudProject(user.uid, proj);
       setCloudProjects((prev) => [cloudCopy, ...prev]);
-      notify(`Saved "${proj.name}" to Firebase Cloud`, 'success');
+      notify(`Saved "${proj.name}" to Cloud`, 'success');
     } catch (err) {
       notify('Cloud sync failed', 'error', err instanceof Error ? err.message : '');
     }
@@ -219,7 +223,7 @@ function PituliAppInner() {
       await saveBrowserProject(imported);
       setBrowserProjects((prev) => [imported, ...prev]);
       handleOpenProject(imported);
-      notify(`Imported "${imported.name}"`, 'success', `${imported.files.length} files extracted into IndexedDB.`);
+      notify(`Imported "${imported.name}"`, 'success', `${imported.files.length} files loaded.`);
     } catch (err) {
       notify('ZIP import failed', 'error', err instanceof Error ? err.message : '');
     }
@@ -283,7 +287,7 @@ function PituliAppInner() {
           onOpenLocalFolder={handleOpenLocalFolder}
           onImportZip={handleImportZip}
           onOpenGitHub={() => setDashboardGithubOpen(true)}
-          onOpenSettings={() => setSettingsModalOpen(true)}
+          onOpenSettings={() => openSettings('editor')}
           onOpenAuth={() => setAuthModalOpen(true)}
         />
       )}
@@ -292,7 +296,7 @@ function PituliAppInner() {
         <Suspense
           fallback={
             <div className="h-screen w-screen flex items-center justify-center bg-slate-50 dark:bg-[#0B0F17] text-slate-600 dark:text-slate-400 text-sm">
-              Initializing Pituli IDE Workspace...
+              Loading Pituli...
             </div>
           }
         >
@@ -302,7 +306,7 @@ function PituliAppInner() {
             onUpdateProject={handleUpdateActiveProject}
             onSwitchProject={handleSwitchProjectFromIde}
             onBackToDashboard={() => setView('dashboard')}
-            onOpenSettings={() => setSettingsModalOpen(true)}
+            onOpenSettings={(tab) => openSettings(tab || 'editor')}
             onOpenAuth={() => setAuthModalOpen(true)}
             onCloudProjectCreated={(cProj) => setCloudProjects((prev) => [cProj, ...prev])}
           />
@@ -313,6 +317,7 @@ function PituliAppInner() {
 
       <SettingsModal
         open={settingsModalOpen}
+        initialTab={settingsInitialTab}
         onClose={() => setSettingsModalOpen(false)}
         onOpenAuth={() => setAuthModalOpen(true)}
       />

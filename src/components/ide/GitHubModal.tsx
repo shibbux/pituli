@@ -45,7 +45,6 @@ export function GitHubModal({
   const [busy, setBusy] = useState(false);
 
   const [oauthConfigured, setOauthConfigured] = useState(false);
-  const [callbackUrl, setCallbackUrl] = useState('');
   const [ghUser, setGhUser] = useState<GitHubUser | null>(null);
   const [repos, setRepos] = useState<GitHubRepoSummary[]>([]);
   const [commitMessage, setCommitMessage] = useState('');
@@ -57,7 +56,6 @@ export function GitHubModal({
   const refreshStatus = async () => {
     const [cfg, status] = await Promise.all([fetchGitHubConfig(), fetchGitHubStatus()]);
     setOauthConfigured(cfg.oauthConfigured);
-    setCallbackUrl(cfg.callbackUrl);
     setGhUser(status.connected ? status.user : null);
     if (status.connected) {
       try {
@@ -144,7 +142,7 @@ export function GitHubModal({
       onNotify(
         `Imported ${data.fullName}`,
         'success',
-        `${files.length} source files loaded into your Browser Workspace.${data.truncated ? ' (Large repos are capped at 35 text files.)' : ''}`
+        `${files.length} files loaded.${data.truncated ? ' (Large repos load up to 60 files.)' : ''}`
       );
       onClose();
     } catch (err) {
@@ -334,7 +332,7 @@ export function GitHubModal({
                     )}
                     <div>
                       <p className="font-semibold text-sm">{ghUser.name}</p>
-                      <p className="text-slate-500 font-mono">@{ghUser.login} · Session cookie HttpOnly</p>
+                      <p className="text-slate-500 font-mono">@{ghUser.login}</p>
                     </div>
                   </div>
                   <button
@@ -354,7 +352,7 @@ export function GitHubModal({
               ) : (
                 <div className="space-y-3">
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    GitHub OAuth is completely optional. Importing public repositories works immediately without credentials. Connect OAuth only if you want private repository access and commit/push support.
+                    Public repositories can be imported directly without signing in. Connect your GitHub account to access private repositories and push commits.
                   </p>
                   <button
                     type="button"
@@ -363,21 +361,13 @@ export function GitHubModal({
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-medium hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <GitBranch className="w-4 h-4" />
-                    {oauthConfigured ? 'Connect GitHub Account' : 'GitHub OAuth Not Configured (Optional)'}
+                    {oauthConfigured ? 'Connect GitHub Account' : 'GitHub Sign-In Unavailable'}
                   </button>
 
                   {!oauthConfigured && (
-                    <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] space-y-2">
-                      <p className="font-semibold text-slate-800 dark:text-slate-200">
-                        Optional OAuth Setup (Disabled by Default)
-                      </p>
-                      <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                        Everything else in Pituli—including public repo import—runs without this. To enable private repos and push commits later, register a GitHub OAuth App at <span className="font-mono">github.com/settings/developers</span> using this callback URL and add <span className="font-mono">GITHUB_CLIENT_ID</span> &amp; <span className="font-mono">GITHUB_CLIENT_SECRET</span>:
-                      </p>
-                      <code className="block p-2 rounded bg-slate-200/70 dark:bg-slate-900 font-mono text-[11px] break-all">
-                        {callbackUrl}
-                      </code>
-                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      GitHub sign-in is currently unavailable. Public repository import works without signing in.
+                    </p>
                   )}
                 </div>
               )}

@@ -80,27 +80,27 @@ export function getExecutionSupport(language: string): ExecutionSupport {
     case 'scss':
       return {
         kind: 'web-preview',
-        label: 'Live Sandboxed Preview',
-        detail: 'Renders inside an isolated browser iframe with live console capture.',
+        label: 'Live Preview',
+        detail: 'Instant web preview with console output.',
       };
     case 'javascript':
     case 'typescript':
       return {
         kind: 'js-sandbox',
-        label: 'Browser JS Sandbox / Local Agent',
-        detail: 'Pure JS runs in the browser sandbox or HTML preview; Node.js, TypeScript, React, and Vite run natively via the Pituli Local Agent.',
+        label: 'Browser / Local Agent',
+        detail: 'Runs JavaScript directly or full Node.js and TypeScript with Local Agent.',
       };
     case 'python':
       return {
         kind: 'pyodide',
-        label: 'Browser Python (Pyodide) / Local Agent',
-        detail: 'Runs directly in your browser via Pyodide WebAssembly, or natively with pip packages via the Pituli Local Agent.',
+        label: 'Python / Local Agent',
+        detail: 'Runs Python directly in Pituli or natively with Local Agent.',
       };
     default:
       return {
         kind: 'local-agent',
-        label: 'Full Editing + Local Agent Execution',
-        detail: 'Full syntax highlighting, diagnostics, and AI diff support in-browser. Pair the Pituli Local Runtime Agent to compile & execute natively.',
+        label: 'Editor + Local Agent',
+        detail: 'Full editing in Pituli; connect Local Agent to compile and run natively.',
       };
   }
 }

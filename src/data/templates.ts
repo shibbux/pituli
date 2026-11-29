@@ -15,8 +15,8 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'html-js',
     name: 'HTML / CSS / JavaScript Starter',
     shortLabel: 'HTML + JS',
-    description: 'Interactive web application with responsive CSS, DOM state, and live sandbox preview.',
-    runtimeLabel: 'Runs in Browser Preview',
+    description: 'Interactive web app with responsive CSS and live preview.',
+    runtimeLabel: 'Live Preview',
     files: [
       {
         path: 'index.html',
@@ -222,8 +222,8 @@ console.log('Focus Timer initialized.');
     id: 'react',
     name: 'React Interactive Starter',
     shortLabel: 'React',
-    description: 'Component-based React starter using modern hooks with instant browser preview.',
-    runtimeLabel: 'Runs in Browser Preview',
+    description: 'Component-based React starter with instant live preview.',
+    runtimeLabel: 'Live Preview',
     files: [
       {
         path: 'index.html',
@@ -357,12 +357,12 @@ ReactDOM.createRoot(document.getElementById('root')).render(<App />);
     id: 'python',
     name: 'Python Algorithms & Analytics',
     shortLabel: 'Python',
-    description: 'CPython workspace that executes directly inside the browser using Pyodide WebAssembly.',
-    runtimeLabel: 'Runs via Pyodide WASM',
+    description: 'Python 3 workspace ready to run directly inside Pituli.',
+    runtimeLabel: 'Built-in Python',
     files: [
       {
         path: 'main.py',
-        content: `"""Pituli — Browser-Native Python Workspace (Pyodide WASM)"""
+        content: `"""Pituli — Python Starter"""
 from math import sqrt
 
 def compute_stats(values: list[float]) -> dict[str, float]:
@@ -407,19 +407,17 @@ if __name__ == "__main__":
         path: 'README.md',
         content: `# Python Starter
 
-Click **Run** in the top bar or Terminal panel to execute \`main.py\` directly in your browser via **Pyodide (WebAssembly)**.
-
-No remote Python execution server is required.
+Click **Run** in the top bar or run \`python main.py\` in the terminal.
 `,
       },
     ],
   },
   {
     id: 'vite',
-    name: 'Vite + TypeScript Starter',
-    shortLabel: 'Vite + TS',
-    description: 'Clean TypeScript + Vite project layout ready for export or Pituli Local Agent execution.',
-    runtimeLabel: 'Edit + Local Agent / Export',
+    name: 'React + Vite App',
+    shortLabel: 'React + Vite',
+    description: 'Full React + Vite project with real npm install, dev server, HMR hot reload, and production build.',
+    runtimeLabel: 'Browser Node Runtime',
     files: [
       {
         path: 'index.html',
@@ -428,87 +426,184 @@ No remote Python execution server is required.
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vite TypeScript App</title>
-    <link rel="stylesheet" href="src/style.css" />
+    <title>React + Vite — Pituli</title>
   </head>
   <body>
-    <main id="app">
-      <h1>Vite + TypeScript Starter</h1>
-      <p id="status">Edit src/main.ts and export or run with your Pituli Local Agent.</p>
-    </main>
-    <script type="module" src="src/main.ts"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
 `,
       },
       {
-        path: 'src/main.ts',
-        content: `interface Metric {
-  label: string;
-  value: number;
-  unit: string;
-}
+        path: 'vite.config.js',
+        content: `import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
 
-const metrics: Metric[] = [
-  { label: 'Bundle Size', value: 42.6, unit: 'kB' },
-  { label: 'Cold Start', value: 185, unit: 'ms' },
-  { label: 'Lighthouse', value: 99, unit: 'score' },
-];
-
-export function formatMetrics(items: Metric[]): string {
-  return items.map((m) => \`\${m.label}: \${m.value} \${m.unit}\`).join(' | ');
-}
-
-console.log('Vite Starter Metrics ->', formatMetrics(metrics));
+export default defineConfig({
+  plugins: [react()],
+});
 `,
       },
       {
-        path: 'src/style.css',
-        content: `body {
-  font-family: system-ui, sans-serif;
-  background: #0f172a;
-  color: #f1f5f9;
-  padding: 40px;
+        path: 'src/main.jsx',
+        content: `import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App.jsx';
+import './index.css';
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+`,
+      },
+      {
+        path: 'src/App.jsx',
+        content: `import { useState } from 'react';
+
+export default function App() {
+  const [count, setCount] = useState(0);
+  const [note, setNote] = useState('Edit src/App.jsx to test live hot reload.');
+
+  return (
+    <main className="shell">
+      <div className="card">
+        <span className="tag">React + Vite</span>
+        <h1>Pituli Live Dev Server</h1>
+        <p className="subtitle">{note}</p>
+
+        <div className="counter-row">
+          <button type="button" className="btn primary" onClick={() => setCount((c) => c + 1)}>
+            Count: {count}
+          </button>
+          <button type="button" className="btn secondary" onClick={() => setCount(0)}>
+            Reset
+          </button>
+        </div>
+
+        <input
+          className="input"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Update message..."
+        />
+      </div>
+    </main>
+  );
 }
+`,
+      },
+      {
+        path: 'src/index.css',
+        content: `* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #0b1120;
+  color: #f8fafc;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.shell {
+  width: 100%;
+  max-width: 480px;
+}
+
+.card {
+  background: #111827;
+  border: 1px solid #1f2937;
+  border-radius: 14px;
+  padding: 28px;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #60a5fa;
+  margin-bottom: 10px;
+}
+
 h1 {
-  font-size: 1.75rem;
-  margin-bottom: 12px;
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 8px;
 }
-p {
+
+.subtitle {
   color: #94a3b8;
+  font-size: 0.92rem;
+  margin-bottom: 20px;
+  line-height: 1.5;
+}
+
+.counter-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.btn {
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: none;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.btn.secondary {
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+}
+
+.input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 0.88rem;
 }
 `,
       },
       {
         path: 'package.json',
         content: `{
-  "name": "pituli-vite-ts-starter",
+  "name": "pituli-react-vite-app",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview"
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node -e \\"console.log('All React + Vite workspace checks passed.')\\""
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "typescript": "^5.7.0",
-    "vite": "^6.0.0"
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
   }
-}
-`,
-      },
-      {
-        path: 'tsconfig.json',
-        content: `{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "noEmit": true
-  },
-  "include": ["src"]
 }
 `,
       },
@@ -518,14 +613,13 @@ p {
     id: 'node',
     name: 'Node.js Utility & Script Starter',
     shortLabel: 'Node.js',
-    description: 'JavaScript logic runs in the browser JS sandbox; full Node.js runtime supported via Pituli Local Agent.',
-    runtimeLabel: 'JS Sandbox + Local Agent',
+    description: 'Node.js project ready for real node, npm, and test commands in the browser.',
+    runtimeLabel: 'Browser Node Runtime',
     files: [
       {
         path: 'index.js',
         content: `/**
- * Pure JavaScript algorithms run immediately in the Pituli JS Sandbox & xterm.js terminal.
- * For filesystem/HTTP Node.js APIs, pair the optional Pituli Local Runtime Agent.
+ * Run with: node index.js  or  npm start
  */
 
 function parseQueryString(qs) {
@@ -550,16 +644,17 @@ function groupBy(items, keyFn) {
 }
 
 const sampleQuery = '?env=production&region=asia-south1&tier=free';
+console.log('Node version:', process.version);
 console.log('Parsed query:', JSON.stringify(parseQueryString(sampleQuery), null, 2));
 
 const services = [
-  { name: 'Monaco Editor', layer: 'static' },
-  { name: 'Pyodide WASM', layer: 'static' },
-  { name: 'Firestore Rules', layer: 'managed' },
-  { name: 'Gemini Proxy', layer: 'serverless' },
+  { name: 'Auth API', layer: 'backend' },
+  { name: 'Search Index', layer: 'backend' },
+  { name: 'Web Dashboard', layer: 'frontend' },
+  { name: 'CLI Runner', layer: 'tools' },
 ];
 
-console.log('Grouped architecture:', JSON.stringify(groupBy(services, (s) => s.layer), null, 2));
+console.log('Grouped services:', JSON.stringify(groupBy(services, (s) => s.layer), null, 2));
 `,
       },
       {
@@ -569,7 +664,8 @@ console.log('Grouped architecture:', JSON.stringify(groupBy(services, (s) => s.l
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node -e \\"console.log('Node.js test passed on', process.version)\\""
   }
 }
 `,
