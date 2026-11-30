@@ -39,6 +39,7 @@ export interface BrowserShellContext {
   onOpenPreview: () => void;
   agentConnected: boolean;
   containerReady?: boolean;
+  isEmbeddedIframe?: boolean;
 }
 
 export const ANSI = {
@@ -604,12 +605,19 @@ export async function executeBrowserShellCommand(
           term.writeln(
             `${ANSI.cyan}Switch to the 'node-sh' terminal session in the right panel to run '${cmd}' inside the browser Node.js runtime.${ANSI.reset}`
           );
-        } else {
+        } else if (ctx.isEmbeddedIframe) {
           term.writeln(
-            `${ANSI.yellow}'${cmd}' requires the browser Node.js runtime (Cross-Origin Isolation) or Local Agent.${ANSI.reset}`
+            `${ANSI.yellow}'${cmd}' cannot run inside an embedded preview iframe (browsers block SharedArrayBuffer here).${ANSI.reset}`
           );
           term.writeln(
-            `${ANSI.brightBlack}Open Pituli in a standalone browser tab for built-in Node.js/npm, or pair Local Agent.${ANSI.reset}`
+            `${ANSI.cyan}Fix: Click "Open Standalone Tab" in the bar above to activate built-in Node.js/npm, or pair Local Agent.${ANSI.reset}`
+          );
+        } else {
+          term.writeln(
+            `${ANSI.yellow}'${cmd}' needs Cross-Origin Isolation (COOP/COEP headers) to boot the browser Node.js runtime.${ANSI.reset}`
+          );
+          term.writeln(
+            `${ANSI.cyan}Fix: Click "Reload to Enable Node.js" above (or redeploy with vercel.json), or pair Local Agent.${ANSI.reset}`
           );
         }
         return;

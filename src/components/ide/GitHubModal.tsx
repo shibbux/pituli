@@ -326,6 +326,7 @@ export function GitHubModal({
                       <img
                         src={ghUser.avatarUrl}
                         alt={ghUser.login}
+                        crossOrigin="anonymous"
                         referrerPolicy="no-referrer"
                         className="w-10 h-10 rounded-full border border-slate-700"
                       />

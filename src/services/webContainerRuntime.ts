@@ -22,6 +22,8 @@ import type { ProjectFile } from '../types/ide';
 
 export interface ContainerSupportCheck {
   supported: boolean;
+  isEmbeddedIframe: boolean;
+  crossOriginIsolated: boolean;
   reason?: string;
 }
 
@@ -118,16 +120,35 @@ class WebContainerRuntimeManager {
 
   checkSupport(): ContainerSupportCheck {
     if (typeof window === 'undefined') {
-      return { supported: false, reason: 'Browser window is unavailable.' };
-    }
-    if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
       return {
         supported: false,
-        reason:
-          'Cross-Origin Isolation is not active in this context. Open Pituli in a top-level tab served with COOP/COEP headers, or connect Local Agent.',
+        isEmbeddedIframe: false,
+        crossOriginIsolated: false,
+        reason: 'Browser window is unavailable.',
       };
     }
-    return { supported: true };
+    let isEmbeddedIframe = false;
+    try {
+      isEmbeddedIframe = window.self !== window.top;
+    } catch {
+      isEmbeddedIframe = true;
+    }
+    const isolated = Boolean(window.crossOriginIsolated) && typeof SharedArrayBuffer !== 'undefined';
+    if (!isolated) {
+      return {
+        supported: false,
+        isEmbeddedIframe,
+        crossOriginIsolated: false,
+        reason: isEmbeddedIframe
+          ? 'Embedded preview frames block browser Node.js. Open Pituli in a standalone tab to run npm & Vite directly.'
+          : 'Cross-Origin Isolation (COOP/COEP) is not active on this host yet. Reload the tab or deploy with vercel.json / _headers.',
+      };
+    }
+    return {
+      supported: true,
+      isEmbeddedIframe,
+      crossOriginIsolated: true,
+    };
   }
 
   isBooted(): boolean {

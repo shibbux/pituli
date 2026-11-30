@@ -144,17 +144,18 @@ export function IDEWorkspace({
   });
   const [hasNodeModules, setHasNodeModules] = useState<boolean>(false);
 
-  const envState: EnvironmentState = useMemo(
-    () => ({
+  const envState: EnvironmentState = useMemo(() => {
+    const check = webContainerRuntime.checkSupport();
+    return {
       status: envStatus,
       statusMessage: envStatusMessage,
       error: envError,
-      supported: webContainerRuntime.checkSupport().supported,
+      supported: check.supported,
+      isEmbeddedIframe: check.isEmbeddedIframe,
       hasNodeModules,
       profile: envProfile,
-    }),
-    [envStatus, envStatusMessage, envError, hasNodeModules, envProfile]
-  );
+    };
+  }, [envStatus, envStatusMessage, envError, hasNodeModules, envProfile]);
 
   // Diagnostics / Problems (Editor markers + parsed compiler/runtime errors)
   const [editorProblemsByFile, setEditorProblemsByFile] = useState<Record<string, ProblemItem[]>>({});
@@ -276,7 +277,11 @@ export function IDEWorkspace({
     const check = webContainerRuntime.checkSupport();
     if (!check.supported) {
       setEnvStatus('unsupported');
-      setEnvStatusMessage('Browser Node.js requires Cross-Origin Isolation');
+      setEnvStatusMessage(
+        check.isEmbeddedIframe
+          ? 'Embedded preview blocks Node.js — open in a standalone tab'
+          : 'Browser Node.js requires Cross-Origin Isolation'
+      );
       setEnvError(check.reason || null);
       return;
     }
@@ -656,7 +661,9 @@ export function IDEWorkspace({
       setTerminalCollapsed(false);
       setTerminalTab('console');
       setApprovedCommand({ id: Date.now(), command, targetKind: resolvedKind });
-      appendLog('command', `$ ${command}`, resolvedKind === 'agent' ? 'agent' : 'runtime');
+      if (resolvedKind !== 'browser') {
+        appendLog('command', `$ ${command}`, resolvedKind === 'agent' ? 'agent' : 'runtime');
+      }
     },
     [envStatus, agentConfig, appendLog]
   );

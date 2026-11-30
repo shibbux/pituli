@@ -9,6 +9,7 @@ import {
   Columns2,
   Copy,
   Download,
+  ExternalLink,
   FileOutput,
   Globe,
   Info,
@@ -893,6 +894,41 @@ export function TerminalPanel({
                       </span>
                     )}
 
+                    {envState.status === 'unsupported' && (
+                      <>
+                        {envState.isEmbeddedIframe ? (
+                          <a
+                            href={typeof window !== 'undefined' ? window.location.href : '#'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium whitespace-nowrap"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            Open Standalone Tab
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => window.location.reload()}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium whitespace-nowrap"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            Reload to Enable Node.js
+                          </button>
+                        )}
+                        {!agentConfig && (
+                          <button
+                            type="button"
+                            onClick={() => onTabChange('companion')}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                          >
+                            <Laptop className="w-3 h-3" />
+                            Local Agent
+                          </button>
+                        )}
+                      </>
+                    )}
+
                     {containerReady &&
                       envState.status !== 'installing' &&
                       quickScripts.map((scriptName) => (
@@ -925,6 +961,7 @@ export function TerminalPanel({
                       files={files}
                       agentConfig={agentConfig}
                       containerReady={containerReady}
+                      isEmbeddedIframe={envState.isEmbeddedIframe}
                       containerStatusMessage={envState.statusMessage}
                       containerError={envState.error}
                       externalLogs={session.kind === 'browser' ? logs : undefined}

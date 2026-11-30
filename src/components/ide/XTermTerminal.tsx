@@ -29,6 +29,7 @@ export interface XTermTerminalProps {
   files: ProjectFile[];
   agentConfig: LocalAgentConfig | null;
   containerReady?: boolean;
+  isEmbeddedIframe?: boolean;
   containerStatusMessage?: string;
   containerError?: string | null;
   externalLogs?: TerminalLogEntry[];
@@ -105,6 +106,7 @@ export function XTermTerminal({
   files,
   agentConfig,
   containerReady = false,
+  isEmbeddedIframe = false,
   containerStatusMessage = '',
   containerError = null,
   externalLogs,
@@ -138,6 +140,7 @@ export function XTermTerminal({
     files,
     agentConfig,
     containerReady,
+    isEmbeddedIframe,
     onBusyChange,
     onCreateFile,
     onCreateFolder,
@@ -153,6 +156,7 @@ export function XTermTerminal({
     files,
     agentConfig,
     containerReady,
+    isEmbeddedIframe,
     onBusyChange,
     onCreateFile,
     onCreateFolder,
@@ -187,7 +191,7 @@ export function XTermTerminal({
 
   const writePrompt = (term: Terminal) => {
     if (!ptyActiveRef.current) {
-      term.write(getPrompt());
+      term.write(`\r\x1b[2K${getPrompt()}`);
     }
   };
 
@@ -310,6 +314,7 @@ export function XTermTerminal({
               onOpenPreview: latestRef.current.onOpenPreview,
               agentConnected: Boolean(latestRef.current.agentConfig),
               containerReady: latestRef.current.containerReady,
+              isEmbeddedIframe: latestRef.current.isEmbeddedIframe,
             },
             termApi,
             {
@@ -833,7 +838,9 @@ export function XTermTerminal({
       }
     }
     lastRenderedLogIdRef.current = newEntries[newEntries.length - 1].id;
-    redrawLine(term);
+    if (!busyRef.current) {
+      redrawLine(term);
+    }
   }, [externalLogs]);
 
   return (

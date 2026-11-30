@@ -51,6 +51,7 @@ export interface EnvironmentState {
   statusMessage: string;
   error: string | null;
   supported: boolean;
+  isEmbeddedIframe: boolean;
   hasNodeModules: boolean;
   profile: ProjectEnvironmentProfile;
 }
